@@ -1,0 +1,292 @@
+"""Location suggestions API endpoints."""
+
+import json
+import logging
+import uuid
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.db import get_db_session
+from src.models.activity_suggestion import ActivitySuggestion
+from src.models.ai_request import AIRequest, FeatureType, ResultStatus
+from src.services.analysis import get_analysis_service
+from src.services.places_client import get_places_client
+from src.services.rate_limiter import RateLimiter
+from src.validators import InputValidator, ValidationError
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/v1/tools/location", tags=["Location Tool"])
+
+
+# Request/Response Models
+class LocationSuggestionRequest(BaseModel):
+    """Request model for location suggestions."""
+
+    conversation_id: str = Field(..., description="ID of conversation to analyze for interests")
+    user_lat: float = Field(..., ge=-90, le=90, description="User latitude coordinate")
+    user_lon: float = Field(..., ge=-180, le=180, description="User longitude coordinate")
+    radius_meters: int = Field(5000, ge=100, le=50000, description="Search radius in meters")
+    requested_by_user_id: str | None = Field(None, description="ID of requesting user")
+
+
+class ActivitySuggestionResult(BaseModel):
+    """Activity suggestion result."""
+
+    place_id: str
+    name: str
+    address: str
+    distance_meters: int
+    price_level: int | None = None
+    rating: float | None = None
+    is_open_now: bool
+    relevance_score: float
+    relevance_explanation: str
+    photo_url: str | None = None
+
+
+class LocationSuggestionResponse(BaseModel):
+    """Response model for location suggestions."""
+
+    request_id: str
+    suggestions: list[ActivitySuggestionResult]
+    processing_time_ms: int
+    created_at: str
+
+
+@router.post("/suggest", response_model=LocationSuggestionResponse)
+async def suggest_locations(
+    request: LocationSuggestionRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> LocationSuggestionResponse:
+    """
+    Generate location-based activity suggestions.
+
+    Analyzes conversation for interests and returns 3-5 nearby venue
+    recommendations based on:
+    - Conversation context and interests
+    - User location (latitude/longitude)
+    - Google Places API data (ratings, distance, availability)
+    - Relevance scoring algorithm
+
+    Returns suggestions ranked by relevance with explanations.
+    """
+    start_time = datetime.utcnow()
+
+    # Generate request ID
+    request_id = f"req-{uuid.uuid4().hex[:8]}"
+
+    # Validate and sanitize inputs
+    try:
+        validated_conversation_id = InputValidator.validate_conversation_id(
+            request.conversation_id
+        )
+        validated_lat = InputValidator.validate_latitude(request.user_lat)
+        validated_lon = InputValidator.validate_longitude(request.user_lon)
+        validated_radius = InputValidator.validate_radius(request.radius_meters)
+
+        # Validate user ID if provided
+        if request.requested_by_user_id:
+            validated_user_id = InputValidator.validate_user_id(
+                request.requested_by_user_id
+            )
+        else:
+            validated_user_id = "user-001"
+
+    except ValidationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "VALIDATION_ERROR", "message": str(e)},
+        )
+
+    # Use validated variables
+    user_id = validated_user_id
+    conversation_id = validated_conversation_id
+    user_lat = validated_lat
+    user_lon = validated_lon
+    radius_meters = validated_radius
+
+    # Check rate limit
+    rate_limiter = RateLimiter()
+    is_allowed, remaining, reset_at = await rate_limiter.check_rate_limit(
+        session, user_id, FeatureType.LOCATION
+    )
+
+    if not is_allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "error": "RATE_LIMIT_EXCEEDED",
+                "message": "You have exceeded the limit of 10 location suggestions per hour",
+                "rate_limit": {
+                    "limit": 10,
+                    "remaining": remaining,
+                    "reset_at": reset_at.isoformat() if reset_at else None,
+                },
+            },
+        )
+
+    try:
+        # Extract interests from conversation
+        analysis_service = get_analysis_service()
+        interests = await analysis_service.extract_interests_from_conversation(
+            session, conversation_id
+        )
+
+        logger.info(f"Extracted interests for conversation {conversation_id}: {interests}")
+
+        # Get nearby venues using Google Places
+        places_client = get_places_client()
+        venues = await places_client.get_nearby_venues(
+            user_lat,
+            user_lon,
+            interests,
+            radius_meters,
+        )
+
+        if not venues:
+            # Return empty suggestions list instead of 404
+            processing_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+
+            # Create AI request record
+            ai_request = AIRequest(
+                id=request_id,
+                user_id=user_id,
+                conversation_id=conversation_id,
+                feature_type=FeatureType.LOCATION.value,
+                request_data=json.dumps(request.model_dump()),
+                processing_time_ms=processing_time,
+                result_status=ResultStatus.SUCCESS.value,
+                created_at=datetime.utcnow(),
+            )
+            session.add(ai_request)
+            await session.commit()
+
+            return LocationSuggestionResponse(
+                request_id=request_id,
+                suggestions=[],
+                processing_time_ms=processing_time,
+                created_at=datetime.utcnow().isoformat(),
+            )
+
+        # Calculate relevance scores and rank venues
+        scored_venues = []
+        for venue in venues:
+            relevance_score, explanation = analysis_service.calculate_venue_relevance(
+                venue, interests, venue["distance_meters"]
+            )
+            scored_venues.append({
+                **venue,
+                "relevance_score": relevance_score,
+                "relevance_explanation": explanation,
+            })
+
+        # Sort by relevance score and take top 5
+        scored_venues.sort(key=lambda v: v["relevance_score"], reverse=True)
+        top_venues = scored_venues[:5]
+
+        # Calculate processing time
+        processing_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+
+        # Verify processing time is under 10 seconds
+        if processing_time > 10000:
+            logger.warning(f"Location suggestions took {processing_time}ms (over 10s limit)")
+
+        # Create AI request record
+        ai_request = AIRequest(
+            id=request_id,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            feature_type=FeatureType.LOCATION.value,
+            request_data=json.dumps(request.model_dump()),
+            processing_time_ms=processing_time,
+            result_status=ResultStatus.SUCCESS.value,
+            created_at=datetime.utcnow(),
+        )
+        session.add(ai_request)
+
+        # Create activity suggestion records
+        suggestions_results = []
+        for venue in top_venues:
+            suggestion = ActivitySuggestion(
+                id=f"suggest-{uuid.uuid4().hex[:8]}",
+                ai_request_id=request_id,
+                place_id=venue["place_id"],
+                name=venue["name"],
+                address=venue["address"],
+                distance_meters=venue["distance_meters"],
+                price_level=venue.get("price_level"),
+                rating=venue.get("rating"),
+                is_open_now=venue.get("is_open_now", False),
+                relevance_score=venue["relevance_score"],
+                relevance_explanation=venue["relevance_explanation"],
+                place_data=json.dumps(venue),
+                created_at=datetime.utcnow(),
+            )
+            session.add(suggestion)
+
+            # Build photo URL if photo reference exists
+            photo_url = None
+            if venue.get("photo_reference"):
+                places_api_key = places_client.api_key
+                photo_url = f"https://maps.googleapis.com/maps/api/place/photo?maxwidth=400&photo_reference={venue['photo_reference']}&key={places_api_key}"
+
+            suggestions_results.append(
+                ActivitySuggestionResult(
+                    place_id=venue["place_id"],
+                    name=venue["name"],
+                    address=venue["address"],
+                    distance_meters=venue["distance_meters"],
+                    price_level=venue.get("price_level"),
+                    rating=venue.get("rating"),
+                    is_open_now=venue.get("is_open_now", False),
+                    relevance_score=venue["relevance_score"],
+                    relevance_explanation=venue["relevance_explanation"],
+                    photo_url=photo_url,
+                )
+            )
+
+        await session.commit()
+
+        # Build response
+        return LocationSuggestionResponse(
+            request_id=request_id,
+            suggestions=suggestions_results,
+            processing_time_ms=processing_time,
+            created_at=datetime.utcnow().isoformat(),
+        )
+
+    except HTTPException:
+        # Re-raise HTTP exceptions
+        raise
+
+    except Exception as e:
+        logger.error(f"Location suggestion failed: {e}", exc_info=True)
+
+        # Record failed request
+        processing_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        ai_request = AIRequest(
+            id=request_id,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            feature_type=FeatureType.LOCATION.value,
+            request_data=json.dumps(request.model_dump()),
+            processing_time_ms=processing_time,
+            result_status=ResultStatus.ERROR.value,
+            error_message=str(e),
+            created_at=datetime.utcnow(),
+        )
+        session.add(ai_request)
+        await session.commit()
+
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={
+                "error": "LOCATION_SUGGESTION_FAILED",
+                "message": "Failed to generate location suggestions",
+            },
+        )

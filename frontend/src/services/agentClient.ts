@@ -1,0 +1,142 @@
+/**
+ * Agent API client for D-AI-TE frontend.
+ * Handles communication with the Claude Agent SDK backend.
+ */
+
+import type {
+  AuthenticityCheckRequest,
+  AuthenticityCheckResponse,
+  ConversationSuggestionRequest,
+  ConversationSuggestionResponse,
+  LocationSuggestionRequest,
+  LocationSuggestionResponse,
+  SendMessageRequest,
+  SendMessageResponse,
+  MessageResponse,
+} from '../types';
+
+const API_BASE_URL = import.meta.env.VITE_AGENT_API_URL || 'http://localhost:8000/api/v1';
+
+class AgentClient {
+  private baseURL: string;
+
+  constructor(baseURL: string = API_BASE_URL) {
+    this.baseURL = baseURL;
+  }
+
+  /**
+   * Request authenticity verification (Tick tool)
+   */
+  async checkAuthenticity(
+    request: AuthenticityCheckRequest
+  ): Promise<AuthenticityCheckResponse> {
+    const response = await fetch(`${this.baseURL}/tools/authenticity/check`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(request),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message || 'Authenticity check failed');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Request location suggestions (Location tool)
+   */
+  async suggestLocations(
+    request: LocationSuggestionRequest
+  ): Promise<LocationSuggestionResponse> {
+    const response = await fetch(`${this.baseURL}/tools/location/suggest`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(request),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message || 'Location suggestions failed');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Request conversation guidance (Chat tool)
+   */
+  async suggestConversation(
+    request: ConversationSuggestionRequest
+  ): Promise<ConversationSuggestionResponse> {
+    const response = await fetch(`${this.baseURL}/tools/conversation/suggest`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(request),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message || 'Conversation suggestions failed');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Send a message and get GPT-5 response
+   */
+  async sendMessage(request: SendMessageRequest): Promise<SendMessageResponse> {
+    const response = await fetch(`${this.baseURL}/messages/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(request),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message || 'Failed to send message');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Get messages for a conversation
+   */
+  async getMessages(conversationId: string): Promise<MessageResponse[]> {
+    const response = await fetch(`${this.baseURL}/messages/${conversationId}`);
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message || 'Failed to fetch messages');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Health check
+   */
+  async healthCheck(): Promise<{ status: string; version: string }> {
+    const response = await fetch(`${this.baseURL.replace('/api/v1', '')}/health`);
+
+    if (!response.ok) {
+      throw new Error('Health check failed');
+    }
+
+    return response.json();
+  }
+}
+
+// Export singleton instance
+export const agentClient = new AgentClient();

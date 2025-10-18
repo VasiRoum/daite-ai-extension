@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  agent:
+    build:
+      context: ./daite-agent
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - PIMEYES_API_KEY=${PIMEYES_API_KEY}
+      - GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY}
+      - DATABASE_PATH=/app/database/daite.db
+      - RATE_LIMIT_PER_HOUR=${RATE_LIMIT_PER_HOUR:-10}
+      - DATA_RETENTION_DAYS=${DATA_RETENTION_DAYS:-30}
+      - AGENT_HOST=${AGENT_HOST:-0.0.0.0}
+      - AGENT_PORT=${AGENT_PORT:-8000}
+      - DEBUG=${DEBUG:-true}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - UV_SYSTEM_PYTHON=1
+    volumes:
+      - ./daite-agent:/app
+      - ./database:/app/database
+      # Exclude .venv from volume mount to use container's venv
+      - /app/.venv
+    command: uv run uvicorn src.agent:app --reload --host 0.0.0.0 --port 8000
+    networks:
+      - daite-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      - VITE_AGENT_API_URL=${VITE_AGENT_API_URL:-http://localhost:8000/api/v1}
+    command: npm run dev -- --host 0.0.0.0
+    depends_on:
+      - agent
+    networks:
+      - daite-network
+
+networks:
+  daite-network:
+    driver: bridge
