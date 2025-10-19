@@ -8,6 +8,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import AuthenticityResults from './AuthenticityResults';
 import ConversationPrompts from './ConversationPrompts';
 import LocationSuggestions from './LocationSuggestions';
+import LoadingPopover from './LoadingPopover';
 import { requestUserLocation, LocationPermissionDeniedError } from '../services/location';
 import type {
   AuthenticityCheckResponse,
@@ -26,6 +27,7 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
   const [showLocationResults, setShowLocationResults] = useState(false);
   const [showConversationResults, setShowConversationResults] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [loadingAgent, setLoadingAgent] = useState<'authenticity' | 'location' | 'conversation' | null>(null);
 
   const authenticityTool = useAgentTool('authenticity');
   const locationTool = useAgentTool('location');
@@ -41,6 +43,7 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
   const handleToolSelect = async (tool: 'authenticity' | 'location' | 'conversation') => {
     setShowModal(false);
     setLocationError(null);
+    setLoadingAgent(tool);
 
     if (tool === 'authenticity') {
       try {
@@ -52,6 +55,8 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
         setShowAuthResults(true);
       } catch (error) {
         console.error('Authenticity check failed:', error);
+      } finally {
+        setLoadingAgent(null);
       }
     } else if (tool === 'location') {
       try {
@@ -77,6 +82,8 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
           console.error('Location suggestions failed:', error);
           setLocationError('Failed to get location suggestions. Please try again.');
         }
+      } finally {
+        setLoadingAgent(null);
       }
     } else if (tool === 'conversation') {
       try {
@@ -88,6 +95,8 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
         setShowConversationResults(true);
       } catch (error) {
         console.error('Conversation suggestions failed:', error);
+      } finally {
+        setLoadingAgent(null);
       }
     }
   };
@@ -103,7 +112,7 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
         aria-expanded={showModal}
         disabled={authenticityTool.isLoading || locationTool.isLoading || conversationTool.isLoading}
       >
-        <span aria-hidden="true">{authenticityTool.isLoading || locationTool.isLoading || conversationTool.isLoading ? '⏳' : '✨'}</span> AI
+        <span aria-hidden="true">✨</span> AI
       </button>
 
       {showModal && (
@@ -231,6 +240,8 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
           <span aria-hidden="true">❌</span> {locationError}
         </div>
       )}
+
+      {loadingAgent && <LoadingPopover agentType={loadingAgent} />}
     </>
   );
 }
