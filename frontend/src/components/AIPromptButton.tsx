@@ -31,10 +31,11 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
   const locationTool = useAgentTool('location');
   const conversationTool = useAgentTool('conversation');
 
-  // Focus trap for modal accessibility
+  // Focus trap for modal accessibility (don't steal focus from input)
   const modalRef = useFocusTrap({
     onEscape: () => setShowModal(false),
     restoreFocus: true,
+    shouldAutoFocus: false,
   });
 
   const handleToolSelect = async (tool: 'authenticity' | 'location' | 'conversation') => {

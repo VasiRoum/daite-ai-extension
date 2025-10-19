@@ -8,10 +8,11 @@ import { useEffect, useRef } from 'react';
 interface UseFocusTrapOptions {
   onEscape?: () => void;
   restoreFocus?: boolean;
+  shouldAutoFocus?: boolean;
 }
 
 export function useFocusTrap(options: UseFocusTrapOptions = {}) {
-  const { onEscape, restoreFocus = true } = options;
+  const { onEscape, restoreFocus = true, shouldAutoFocus = false } = options;
   const modalRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -21,9 +22,16 @@ export function useFocusTrap(options: UseFocusTrapOptions = {}) {
       previousFocusRef.current = document.activeElement as HTMLElement;
     }
 
-    // Focus the modal container on mount
-    if (modalRef.current) {
-      modalRef.current.focus();
+    // Only focus modal if explicitly requested (prevents stealing focus from input)
+    if (shouldAutoFocus && modalRef.current) {
+      // Find first focusable element instead of focusing container
+      const focusableElements = modalRef.current.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      );
+      const firstFocusable = focusableElements[0];
+      if (firstFocusable) {
+        firstFocusable.focus();
+      }
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -71,7 +79,7 @@ export function useFocusTrap(options: UseFocusTrapOptions = {}) {
         previousFocusRef.current.focus();
       }
     };
-  }, [onEscape, restoreFocus]);
+  }, [onEscape, restoreFocus, shouldAutoFocus]);
 
   return modalRef;
 }

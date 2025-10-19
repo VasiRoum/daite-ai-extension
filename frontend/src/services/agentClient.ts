@@ -13,6 +13,9 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
   MessageResponse,
+  ListConversationsResponse,
+  CreateConversationRequest,
+  CreateConversationResponse,
 } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_AGENT_API_URL || 'http://localhost:8000/api/v1';
@@ -132,6 +135,40 @@ class AgentClient {
 
     if (!response.ok) {
       throw new Error('Health check failed');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * List all conversations
+   */
+  async listConversations(): Promise<ListConversationsResponse> {
+    const response = await fetch(`${this.baseURL}/conversations`);
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message || 'Failed to list conversations');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Create a new conversation
+   */
+  async createConversation(request: CreateConversationRequest): Promise<CreateConversationResponse> {
+    const response = await fetch(`${this.baseURL}/conversations`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(request),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message || 'Failed to create conversation');
     }
 
     return response.json();

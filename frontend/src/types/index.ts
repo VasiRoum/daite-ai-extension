@@ -150,6 +150,38 @@ export interface SendMessageResponse {
   ai_response: MessageResponse | null;
 }
 
+// Conversations Management Types
+export interface ConversationMetadata {
+  id: string;
+  user1_id: string;
+  user1_username: string | null;
+  user2_id: string;
+  user2_username: string | null;
+  started_at: string;
+  last_message_at: string | null;
+  is_active: boolean;
+  message_count: number;
+}
+
+export interface ListConversationsResponse {
+  conversations: ConversationMetadata[];
+  total_count: number;
+}
+
+export interface CreateConversationRequest {
+  user1_username: string;
+  user2_username: string;
+  user1_bio?: string;
+  user2_bio?: string;
+}
+
+export interface CreateConversationResponse {
+  conversation_id: string;
+  user1_id: string;
+  user2_id: string;
+  created_at: string;
+}
+
 // UI State Types
 export type AIToolType = 'authenticity' | 'location' | 'conversation';
 
