@@ -16,7 +16,7 @@ from src.models.ai_request import AIRequest, FeatureType, ResultStatus
 from src.models.conversation import Conversation
 from src.models.message import Message
 from src.services.claude_query_wrapper import ClaudeAPIError, query_claude_with_timeout
-from src.services.places_client import get_places_client
+from src.services.osm_client import get_osm_client
 from src.services.rate_limiter import RateLimiter
 
 logger = logging.getLogger(__name__)
@@ -102,23 +102,109 @@ async def suggest_locations_tool(args: dict[str, Any]) -> dict[str, Any]:
                 result = await session.execute(stmt)
                 messages = list(result.scalars().all())
 
-                # Build context for Claude
+                # Build context for Claude - prioritize latest messages
                 context_parts = []
-                context_parts.append("**CONVERSATION:**")
-                for msg in messages:
+                context_parts.append("**CONVERSATION (most recent first):**")
+
+                # Reverse to show latest messages first (important for location extraction)
+                for msg in reversed(messages[-10:]):  # Last 10 messages for context
                     sender = "User A" if msg.sender_id == conversation.user1_id else "User B"
                     context_parts.append(f"{sender}: {msg.content}")
 
                 context = "\n".join(context_parts)
 
-                # Get nearby venues using Google Places
-                places_client = get_places_client()
-                venues = await places_client.get_nearby_venues(
-                    user_lat,
-                    user_lon,
-                    [],  # No pre-filtering, let Claude analyze
-                    radius_meters,
+                # Get OSM client instance (needed for geocoding)
+                osm_client = get_osm_client()
+
+                # Step 1: Extract location mention from latest messages using Claude
+                location_extraction_prompt = f"""You are a location extraction specialist.
+
+{context}
+
+**YOUR TASK:**
+Analyze the conversation (shown most recent first) and extract the specific location mentioned for the date.
+
+**LOOK FOR:**
+- Explicit location mentions (e.g., "Kifisia", "Syntagma Square", "Kolonaki")
+- Neighborhood names, street names, or area references
+- The MOST RECENT location mention takes highest priority
+
+**OUTPUT FORMAT (JSON only):**
+{{
+  "location_mentioned": true/false,
+  "location_name": "Exact location name from conversation" or null,
+  "context_area": "Athens, Greece" (or relevant city/country for disambiguation)
+}}
+
+If NO specific location is mentioned, return {{"location_mentioned": false, "location_name": null, "context_area": null}}.
+
+Output ONLY the JSON, nothing else."""
+
+                # Query Claude for location extraction
+                location_options = ClaudeAgentOptions(
+                    system_prompt="You are a precise location extraction specialist. Extract only explicitly mentioned locations from conversations.",
+                    model="claude-sonnet-4-5-20250929",
+                    permission_mode="bypassPermissions",
                 )
+
+                try:
+                    location_response = await query_claude_with_timeout(
+                        prompt=location_extraction_prompt,
+                        options=location_options,
+                        timeout_seconds=30,
+                        operation_name="Location extraction",
+                    )
+
+                    # Parse location extraction
+                    try:
+                        location_data = json.loads(location_response)
+                    except json.JSONDecodeError:
+                        json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', location_response, re.DOTALL)
+                        if json_match:
+                            location_data = json.loads(json_match.group(1))
+                        else:
+                            location_data = {"location_mentioned": False, "location_name": None}
+
+                    # If specific location mentioned, geocode it and update coordinates
+                    if location_data.get("location_mentioned") and location_data.get("location_name"):
+                        location_name = location_data["location_name"]
+                        context_area = location_data.get("context_area", "Athens, Greece")
+
+                        logger.info(f"Location mentioned: {location_name} (context: {context_area})")
+
+                        geocoded = await osm_client.geocode_location(location_name, context_area)
+                        if geocoded:
+                            user_lat = geocoded["lat"]
+                            user_lon = geocoded["lon"]
+                            radius_meters = 300  # Start with 300m for specific location mentions
+                            logger.info(f"Geocoded {location_name} to ({user_lat}, {user_lon}), using {radius_meters}m radius")
+                        else:
+                            logger.warning(f"Failed to geocode {location_name}, using original coordinates")
+
+                except ClaudeAPIError as e:
+                    logger.warning(f"Location extraction failed: {e.message}, proceeding with original coordinates")
+                    pass
+
+                # Get nearby venues using OpenStreetMap with automatic radius expansion
+                # (osm_client already initialized above for geocoding)
+
+                # Try progressively larger radii: 300m → 500m → 1km → 2km → 5km
+                search_radii = [300, 500, 1000, 2000, 5000] if radius_meters == 300 else [radius_meters]
+                venues = []
+
+                for search_radius in search_radii:
+                    venues = await osm_client.get_nearby_venues(
+                        user_lat,
+                        user_lon,
+                        [],  # No pre-filtering, let Claude analyze
+                        search_radius,
+                    )
+
+                    if venues:
+                        logger.info(f"Found {len(venues)} venues at {search_radius}m radius")
+                        break
+                    else:
+                        logger.info(f"No venues found at {search_radius}m, expanding search...")
 
                 if not venues:
                     processing_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)

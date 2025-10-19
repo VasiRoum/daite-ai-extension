@@ -128,6 +128,44 @@ class AgentClient {
   }
 
   /**
+   * Chat with D-AI-TE agent
+   *
+   * The agent will automatically use the appropriate tools based on context.
+   */
+  async chatWithAgent(
+    conversationId: string,
+    userMessage: string,
+    userId?: string,
+    availableTools?: string[]
+  ): Promise<{
+    request_id: string;
+    agent_message: string;
+    tools_used: string[];
+    processing_time_ms: number;
+    created_at: string;
+  }> {
+    const response = await fetch(`${this.baseURL}/agent/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        conversation_id: conversationId,
+        user_message: userMessage,
+        user_id: userId,
+        available_tools: availableTools,
+      }),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.message || 'Agent chat failed');
+    }
+
+    return response.json();
+  }
+
+  /**
    * Health check
    */
   async healthCheck(): Promise<{ status: string; version: string }> {

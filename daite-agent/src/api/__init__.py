@@ -1,5 +1,4 @@
 """API routers for D-AI-TE."""
 
-from src.api.authenticity import router as authenticity_router
-
-__all__ = ["authenticity_router"]
+# All routers are now imported directly in src/agent.py
+# This file is kept empty for now to maintain the package structure
