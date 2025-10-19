@@ -9,6 +9,7 @@ from typing import Any
 
 from claude_agent_sdk import tool, ClaudeAgentOptions
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 
 from src.db import get_db_session
 from src.models.ai_request import AIRequest, FeatureType, ResultStatus
@@ -83,8 +84,10 @@ async def check_authenticity_tool(args: dict[str, Any]) -> dict[str, Any]:
                     },
                 }
 
-            # Fetch profile
-            profile = await session.get(Profile, profile_id)
+            # Fetch profile with user relationship eagerly loaded
+            stmt = select(Profile).where(Profile.id == profile_id).options(joinedload(Profile.user))
+            result = await session.execute(stmt)
+            profile = result.scalar_one_or_none()
             if not profile:
                 return {
                     "content": [
@@ -125,7 +128,7 @@ async def check_authenticity_tool(args: dict[str, Any]) -> dict[str, Any]:
                 # Build context for Claude
                 context_parts = []
                 context_parts.append("**PROFILE DATA:**")
-                context_parts.append(f"Username: {profile.username}")
+                context_parts.append(f"Username: {profile.user.username}")
                 context_parts.append(f"Bio: {profile.bio or '(empty)'}")
                 context_parts.append(f"Age: {profile.age or '(not specified)'}")
                 context_parts.append("")

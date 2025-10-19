@@ -74,62 +74,52 @@ export default function AuthenticityResults({ result, onClose }: AuthenticityRes
           <div style={styles.indicators}>
             <h3 style={styles.sectionTitle}>Analysis Details</h3>
 
-            {/* Photo Analysis */}
-            {assessment.indicators.photo_analysis && (
-              <div style={styles.indicator}>
-                <strong>📸 Photo Analysis</strong>
-                <ul style={styles.indicatorList}>
-                  <li>
-                    Matches found: {assessment.indicators.photo_analysis.matches_found}
-                  </li>
-                  <li>
-                    Stock photo:{' '}
-                    {assessment.indicators.photo_analysis.stock_photo_detected ? 'Yes' : 'No'}
-                  </li>
-                  <li>
-                    Confidence:{' '}
-                    {assessment.indicators.photo_analysis.pimeyes_confidence.toFixed(1)}%
-                  </li>
-                </ul>
-              </div>
-            )}
-
             {/* Conversation Patterns */}
-            {assessment.indicators.conversation_patterns && (
-              <div style={styles.indicator}>
-                <strong>💬 Conversation Patterns</strong>
-                <ul style={styles.indicatorList}>
-                  <li>Messages analyzed: {assessment.indicators.conversation_patterns.message_count}</li>
+            <div style={styles.indicator}>
+              <strong>💬 Conversation Patterns</strong>
+              <ul style={styles.indicatorList}>
+                <li>Messages analyzed: {assessment.conversation_patterns.message_count}</li>
+                <li>
+                  Automated responses:{' '}
+                  {assessment.conversation_patterns.automated_responses_detected
+                    ? 'Detected'
+                    : 'Not detected'}
+                </li>
+                {assessment.conversation_patterns.flags.length > 0 && (
                   <li>
-                    Automated responses:{' '}
-                    {assessment.indicators.conversation_patterns.automated_responses_detected
-                      ? 'Detected'
-                      : 'Not detected'}
+                    Flags: {assessment.conversation_patterns.flags.join(', ')}
                   </li>
-                  {assessment.indicators.conversation_patterns.flags.length > 0 && (
-                    <li>
-                      Flags: {assessment.indicators.conversation_patterns.flags.join(', ')}
-                    </li>
-                  )}
-                </ul>
-              </div>
-            )}
+                )}
+              </ul>
+            </div>
 
             {/* Profile Consistency */}
-            {assessment.indicators.profile_consistency && (
-              <div style={styles.indicator}>
-                <strong>📋 Profile Consistency</strong>
-                <ul style={styles.indicatorList}>
+            <div style={styles.indicator}>
+              <strong>📋 Profile Consistency</strong>
+              <ul style={styles.indicatorList}>
+                <li>
+                  Consistency score:{' '}
+                  {assessment.profile_consistency.consistency_score.toFixed(1)}%
+                </li>
+                {assessment.profile_consistency.inconsistencies_found.length > 0 && (
                   <li>
-                    Consistency score:{' '}
-                    {assessment.indicators.profile_consistency.consistency_score.toFixed(1)}%
+                    Issues:{' '}
+                    {assessment.profile_consistency.inconsistencies_found.join(', ')}
                   </li>
-                  {assessment.indicators.profile_consistency.inconsistencies_found.length > 0 && (
-                    <li>
-                      Issues:{' '}
-                      {assessment.indicators.profile_consistency.inconsistencies_found.join(', ')}
+                )}
+              </ul>
+            </div>
+
+            {/* Red Flags */}
+            {assessment.red_flags.length > 0 && (
+              <div style={styles.indicator}>
+                <strong>🚩 Red Flags</strong>
+                <ul style={styles.indicatorList}>
+                  {assessment.red_flags.map((flag, index) => (
+                    <li key={index}>
+                      <strong>[{flag.severity.toUpperCase()}]</strong> {flag.type}: {flag.evidence}
                     </li>
-                  )}
+                  ))}
                 </ul>
               </div>
             )}

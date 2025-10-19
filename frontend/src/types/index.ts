@@ -12,6 +12,8 @@ export interface AuthenticityCheckRequest {
 
 export interface AuthenticityCheckResponse {
   request_id: string;
+  confidence_score: number;
+  tier_classification: 'insufficient_data' | 'some_concerns' | 'high_confidence_concerns';
   assessment: AuthenticityAssessment;
   processing_time_ms: number;
   created_at: string;
@@ -20,18 +22,12 @@ export interface AuthenticityCheckResponse {
 export interface AuthenticityAssessment {
   confidence_score: number;
   tier_classification: 'insufficient_data' | 'some_concerns' | 'high_confidence_concerns';
-  indicators: {
-    photo_analysis?: PhotoAnalysisResult;
-    conversation_patterns?: ConversationPatternsResult;
-    profile_consistency?: ProfileConsistencyResult;
-  };
-  explanation?: string;
-}
-
-export interface PhotoAnalysisResult {
-  matches_found: number;
-  stock_photo_detected: boolean;
-  pimeyes_confidence: number;
+  conversation_patterns: ConversationPatternsResult;
+  profile_consistency: ProfileConsistencyResult;
+  red_flags: RedFlag[];
+  explanation: string;
+  recommendation: string;
+  evidence_summary: string;
 }
 
 export interface ConversationPatternsResult {
@@ -43,6 +39,12 @@ export interface ConversationPatternsResult {
 export interface ProfileConsistencyResult {
   consistency_score: number;
   inconsistencies_found: string[];
+}
+
+export interface RedFlag {
+  type: string;
+  severity: string;
+  evidence: string;
 }
 
 // Location Types
