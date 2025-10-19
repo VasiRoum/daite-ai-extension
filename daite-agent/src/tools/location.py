@@ -10,7 +10,7 @@ from typing import Any
 from claude_agent_sdk import tool, ClaudeAgentOptions
 from sqlalchemy import select
 
-from src.db import get_db_session
+from src.db import get_db_session_context
 from src.models.activity_suggestion import ActivitySuggestion
 from src.models.ai_request import AIRequest, FeatureType, ResultStatus
 from src.models.conversation import Conversation
@@ -18,6 +18,13 @@ from src.models.message import Message
 from src.services.claude_query_wrapper import ClaudeAPIError, query_claude_with_timeout
 from src.services.osm_client import get_osm_client
 from src.services.rate_limiter import RateLimiter
+from src.tools.response_formatter import (
+    format_error_response,
+    format_internal_error,
+    format_not_found_error,
+    format_rate_limit_error,
+    format_success_response,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +61,8 @@ async def suggest_locations_tool(args: dict[str, Any]) -> dict[str, Any]:
     request_id = f"req-{uuid.uuid4().hex[:8]}"
 
     try:
-        # Get database session
-        async for session in get_db_session():
+        # Get database session with proper async context manager
+        async with get_db_session_context() as session:
             # Check rate limit
             rate_limiter = RateLimiter()
             is_allowed, remaining, reset_at = await rate_limiter.check_rate_limit(
@@ -63,22 +70,7 @@ async def suggest_locations_tool(args: dict[str, Any]) -> dict[str, Any]:
             )
 
             if not is_allowed:
-                return {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": f"Rate limit exceeded. You have used all 10 location suggestion requests for this hour. Please try again at {reset_at.isoformat() if reset_at else 'later'}.",
-                        }
-                    ],
-                    "metadata": {
-                        "error": "RATE_LIMIT_EXCEEDED",
-                        "rate_limit": {
-                            "limit": 10,
-                            "remaining": remaining,
-                            "reset_at": reset_at.isoformat() if reset_at else None,
-                        },
-                    },
-                }
+                return format_rate_limit_error(remaining, reset_at)
 
             try:
                 # Fetch conversation and messages
@@ -417,46 +409,37 @@ Found {len(top_venues)} perfectly matched venues:
                     },
                 }
 
-            except Exception as e:
-                logger.error(f"Location suggestion failed: {e}", exc_info=True)
-
-                # Record failed request
-                processing_time = int(
-                    (datetime.utcnow() - start_time).total_seconds() * 1000
+            except ClaudeAPIError as e:
+                return format_error_response(
+                    error_code="CLAUDE_API_ERROR",
+                    message=e.message,
+                    metadata={"retry": True},
                 )
-                ai_request = AIRequest(
-                    id=request_id,
-                    user_id=user_id,
-                    conversation_id=conversation_id,
-                    feature_type=FeatureType.LOCATION.value,
-                    request_data=json.dumps(args),
-                    processing_time_ms=processing_time,
-                    result_status=ResultStatus.ERROR.value,
-                    error_message=str(e),
-                    created_at=datetime.utcnow(),
-                )
-                session.add(ai_request)
-                await session.commit()
-
-                return {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": f"Failed to generate location suggestions: {str(e)}",
-                        }
-                    ],
-                    "metadata": {
-                        "error": "LOCATION_SUGGESTION_FAILED",
-                        "message": str(e),
-                        "processing_time_ms": processing_time,
-                    },
-                }
 
     except Exception as e:
-        logger.error(f"Tool execution failed: {e}", exc_info=True)
-        return {
-            "content": [
-                {"type": "text", "text": f"Tool execution failed: {str(e)}"}
-            ],
-            "metadata": {"error": "TOOL_EXECUTION_FAILED", "message": str(e)},
-        }
+        logger.error(f"Location suggestion failed: {e}", exc_info=True)
+
+        # Rollback handled by context manager, use fresh session for error recording
+        async with get_db_session_context() as error_session:
+            processing_time = int(
+                (datetime.utcnow() - start_time).total_seconds() * 1000
+            )
+            ai_request = AIRequest(
+                id=request_id,
+                user_id=user_id,
+                conversation_id=conversation_id,
+                feature_type=FeatureType.LOCATION.value,
+                request_data=json.dumps(args),
+                processing_time_ms=processing_time,
+                result_status=ResultStatus.ERROR.value,
+                error_message=str(e),
+                created_at=datetime.utcnow(),
+            )
+            error_session.add(ai_request)
+            await error_session.commit()
+
+        return format_error_response(
+            error_code="LOCATION_SUGGESTION_FAILED",
+            message=f"Failed to generate location suggestions: {str(e)}",
+            metadata={"processing_time_ms": processing_time},
+        )

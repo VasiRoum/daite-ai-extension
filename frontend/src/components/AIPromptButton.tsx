@@ -47,10 +47,11 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
 
     if (tool === 'authenticity') {
       try {
+        // TODO (T104): Replace hardcoded user ID with authenticated user context
         await authenticityTool.execute({
           profile_id: profileId,
           conversation_id: conversationId,
-          requested_by_user_id: 'user-001',
+          requested_by_user_id: 'user-001', // FIXME: Hardcoded test data
         });
         setShowAuthResults(true);
       } catch (error) {
@@ -64,12 +65,13 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
         const coords = await requestUserLocation();
 
         // Call location suggestion API
+        // TODO (T104): Replace hardcoded user ID with authenticated user context
         await locationTool.execute({
           conversation_id: conversationId,
           user_lat: coords.latitude,
           user_lon: coords.longitude,
           radius_meters: 5000,
-          requested_by_user_id: 'user-001',
+          requested_by_user_id: 'user-001', // FIXME: Hardcoded test data
         });
 
         setShowLocationResults(true);
@@ -87,9 +89,10 @@ export default function AIPromptButton({ conversationId, profileId }: AIPromptBu
       }
     } else if (tool === 'conversation') {
       try {
+        // TODO (T104): Replace hardcoded user ID with authenticated user context
         await conversationTool.execute({
           conversation_id: conversationId,
-          requested_by_user_id: 'user-001',
+          requested_by_user_id: 'user-001', // FIXME: Hardcoded test data
           max_suggestions: 5,
         });
         setShowConversationResults(true);

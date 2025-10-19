@@ -32,7 +32,7 @@
   - ✅ Claude API integration for prompt generation
   - ✅ Conversation stage detection (initial/mid/stalled/transition)
   - ✅ Harmful content detection and safety handling
-⏳ **Phase 6: Polish** - IN PROGRESS (7/16 tasks)
+⏳ **Phase 6: Polish** - IN PROGRESS (7/17 tasks)
   - ✅ T091: Performance monitoring with p95 latency tracking
   - ✅ T094: Accessibility features (WCAG 2.1 Level AA)
   - ✅ T097: Security headers middleware
@@ -44,6 +44,7 @@
   - ⏳ T092-T093: GDPR endpoints (pending)
   - ⏳ T095-T096: Unit tests (pending)
   - ⏳ T100-T101: Connection pooling and validation (pending)
+  - ⏳ T104: Remove hardcoded test data and implement authentication (pending)
 
 ## Format: `[ID] [P?] [Story] Description`
 - **[P]**: Can run in parallel (different files, no dependencies)
@@ -235,6 +236,7 @@
 - [ ] T101 Run quickstart.md validation end-to-end (docker-compose up, test all features, verify all commands work)
 - [X] T102 Code cleanup and refactoring pass (remove TODOs, fix linting errors, ensure <500 lines per file) - Extracted ContentModerationService, reduced analysis.py from 544 to 430 lines, no TODO comments
 - [X] T103 Update README.md with project overview, current implementation status, and complete feature descriptions
+- [ ] T104 Remove hardcoded test data and implement dynamic user authentication - Replace hardcoded `requested_by_user_id: 'user-001'` in frontend/src/components/AIPromptButton.tsx (lines 53, 72, 92) with authenticated user context; implement UserContext provider or authentication system to make all user IDs dynamic based on real logged-in users; ensure no mock data remains in production code paths
 
 ---
 
@@ -343,13 +345,13 @@ With 3 developers after Foundational phase complete:
    - **Developer C**: User Story 3 (T069-T087) - Conversation guidance
 3. Stories complete and integrate independently
 
-**Total Task Count**: 103 tasks
+**Total Task Count**: 104 tasks
 - **Phase 1 (Setup)**: 9 tasks
 - **Phase 2 (Foundational)**: 21 tasks (BLOCKS all stories)
 - **Phase 3 (US1 - P1)**: 18 tasks (MVP)
 - **Phase 4 (US2 - P2)**: 20 tasks
 - **Phase 5 (US3 - P3)**: 19 tasks
-- **Phase 6 (Polish)**: 16 tasks
+- **Phase 6 (Polish)**: 17 tasks
 
 **Parallel Opportunities**: 35+ tasks can run in parallel within their phases
 

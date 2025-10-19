@@ -5,6 +5,7 @@ from src.db.sqlite_client import (
     close_database,
     engine,
     get_db_session,
+    get_db_session_context,
     init_database,
 )
 from src.models.base import Base
@@ -14,6 +15,7 @@ __all__ = [
     "engine",
     "async_session_factory",
     "get_db_session",
+    "get_db_session_context",
     "init_database",
     "close_database",
 ]
