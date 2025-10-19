@@ -2,18 +2,20 @@
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import tool
-from sqlalchemy.ext.asyncio import AsyncSession
+from claude_agent_sdk import tool, query, ClaudeAgentOptions
+from sqlalchemy import select
 
 from src.db import get_db_session
 from src.models.ai_request import AIRequest, FeatureType, ResultStatus
 from src.models.authenticity_assessment import AuthenticityAssessment
+from src.models.conversation import Conversation
+from src.models.message import Message
 from src.models.profile import Profile
-from src.services.analysis import get_analysis_service
 from src.services.pimeyes_client import get_pimeyes_client
 from src.services.rate_limiter import RateLimiter
 
@@ -96,44 +98,141 @@ async def check_authenticity_tool(args: dict[str, Any]) -> dict[str, Any]:
             try:
                 # 1. Photo analysis using PimEyes
                 pimeyes_client = get_pimeyes_client()
-                photo_result = await pimeyes_client.reverse_image_search(
-                    profile.photo_url
+                photo_result = await pimeyes_client.reverse_image_search(profile.photo_url)
+
+                # 2. Fetch conversation and messages for Claude analysis
+                conversation = await session.get(Conversation, conversation_id)
+                if not conversation:
+                    return {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": f"Conversation {conversation_id} not found in the system.",
+                            }
+                        ],
+                        "metadata": {"error": "CONVERSATION_NOT_FOUND"},
+                    }
+
+                stmt = (
+                    select(Message)
+                    .where(Message.conversation_id == conversation_id)
+                    .order_by(Message.sent_at.asc())
+                )
+                result = await session.execute(stmt)
+                messages = list(result.scalars().all())
+
+                # Build context for Claude
+                context_parts = []
+                context_parts.append("**PROFILE DATA:**")
+                context_parts.append(f"Username: {profile.username}")
+                context_parts.append(f"Bio: {profile.bio or '(empty)'}")
+                context_parts.append(f"Age: {profile.age or '(not specified)'}")
+                context_parts.append("")
+
+                context_parts.append("**PHOTO VERIFICATION RESULTS:**")
+                context_parts.append(f"Matches found online: {photo_result['matches_found']}")
+                context_parts.append(f"Stock photo detected: {photo_result['stock_photo_detected']}")
+                context_parts.append(f"PimEyes confidence: {photo_result['confidence']:.1f}%")
+                context_parts.append("")
+
+                context_parts.append("**CONVERSATION HISTORY:**")
+                context_parts.append(f"Total messages: {len(messages)}")
+                context_parts.append("")
+                for msg in messages:
+                    sender = "Profile User" if msg.sender_id == profile.user_id else "Other User"
+                    context_parts.append(f"{sender}: {msg.content}")
+
+                context = "\n".join(context_parts)
+
+                # Use Claude Agent SDK query() for agentic scam detection
+                claude_prompt = f"""You are an expert dating profile fraud detection specialist.
+
+{context}
+
+**YOUR TASK:**
+Analyze this dating profile for authenticity concerns using deep pattern recognition.
+
+**THINK STEP-BY-STEP:**
+1. **Photo Analysis**: What do the photo verification results tell us? High matches could indicate stolen photos or catfishing.
+2. **Conversation Patterns**: Analyze the messages for:
+   - Automated/scripted responses
+   - Inconsistent personality
+   - Excessive flattery or love-bombing
+   - Requests for money, gift cards, or personal info
+   - Grammar patterns suggesting non-native speaker (potential scammer)
+   - Evasiveness about meeting in person
+3. **Profile Consistency**: Does the profile data match the conversation style?
+4. **Red Flags**: Identify specific concerning behaviors
+5. **Overall Assessment**: Synthesize all signals into a confidence score
+
+**OUTPUT FORMAT (JSON only):**
+{{
+  "confidence_score": 0-100,
+  "tier_classification": "insufficient_data|some_concerns|high_confidence_concerns",
+  "conversation_patterns": {{
+    "automated_responses_detected": true|false,
+    "message_count": {len(messages)},
+    "flags": ["specific flag 1", "specific flag 2"]
+  }},
+  "profile_consistency": {{
+    "consistency_score": 0-100,
+    "inconsistencies_found": ["issue 1", "issue 2"]
+  }},
+  "red_flags": [
+    {{"type": "scam_pattern", "severity": "high|medium|low", "evidence": "specific evidence"}}
+  ],
+  "explanation": "User-friendly explanation of the assessment",
+  "recommendation": "Clear action recommendation",
+  "evidence_summary": "Brief summary of key evidence"
+}}
+
+**TIER GUIDELINES:**
+- < 70: insufficient_data (not enough conversation history)
+- 70-85: some_concerns (minor red flags detected)
+- > 85: high_confidence_concerns (multiple serious red flags)
+
+Output ONLY the JSON, nothing else."""
+
+                # Use Claude Agent SDK query()
+                options = ClaudeAgentOptions(
+                    system_prompt="""You are an expert dating profile fraud detection specialist with years of experience identifying catfishing, romance scams, and fake profiles.
+
+Your analysis should be:
+- Evidence-based and specific
+- Consider cultural differences and false positives
+- Focus on protecting users from harm
+- Balanced - don't cry wolf on genuine profiles
+- Clear about confidence levels""",
+                    model="claude-sonnet-4-5-20250929",  # Extended thinking enabled automatically
+                    permission_mode="bypassPermissions",
                 )
 
-                # 2. Conversation pattern analysis
-                analysis_service = get_analysis_service()
-                conversation_patterns = (
-                    await analysis_service.analyze_conversation_patterns(
-                        session, conversation_id
-                    )
-                )
+                logger.info(f"Querying Claude for authenticity assessment (profile: {profile_id})")
+                response_text = ""
 
-                # 3. Profile consistency check
-                profile_consistency = (
-                    await analysis_service.analyze_profile_consistency(
-                        session, profile_id, conversation_id
-                    )
-                )
+                async for message in query(prompt=claude_prompt, options=options):
+                    if hasattr(message, 'content') and message.content:
+                        for block in message.content:
+                            if hasattr(block, 'text'):
+                                response_text += block.text
 
-                # 4. Calculate overall confidence score
-                confidence_score = _calculate_confidence_score(
-                    photo_result, conversation_patterns, profile_consistency
-                )
+                logger.info(f"Received authenticity assessment: {len(response_text)} characters")
 
-                # 5. Determine tier classification
-                tier_classification = (
-                    analysis_service.calculate_three_tier_classification(
-                        confidence_score
-                    )
-                )
+                # Parse JSON response
+                try:
+                    assessment = json.loads(response_text)
+                except json.JSONDecodeError:
+                    # Try to extract JSON from markdown code blocks
+                    json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', response_text, re.DOTALL)
+                    if json_match:
+                        assessment = json.loads(json_match.group(1))
+                    else:
+                        raise ValueError(f"Failed to parse JSON from Claude response: {response_text[:200]}")
 
-                # 6. Generate explanation
-                explanation = _generate_explanation(
-                    tier_classification,
-                    photo_result,
-                    conversation_patterns,
-                    profile_consistency,
-                )
+                confidence_score = assessment["confidence_score"]
+                tier_classification = assessment["tier_classification"]
+                explanation = assessment.get("recommendation", "Assessment complete")
+                evidence_summary = assessment.get("evidence_summary", "")
 
                 # Calculate processing time
                 processing_time = int(
@@ -154,7 +253,10 @@ async def check_authenticity_tool(args: dict[str, Any]) -> dict[str, Any]:
                 session.add(ai_request)
 
                 # Create authenticity assessment record
-                assessment = AuthenticityAssessment(
+                conversation_patterns = assessment.get("conversation_patterns", {})
+                profile_consistency_data = assessment.get("profile_consistency", {})
+
+                db_assessment = AuthenticityAssessment(
                     id=f"assess-{uuid.uuid4().hex[:8]}",
                     ai_request_id=request_id,
                     profile_id=profile_id,
@@ -164,30 +266,38 @@ async def check_authenticity_tool(args: dict[str, Any]) -> dict[str, Any]:
                     conversation_pattern_flags=json.dumps(
                         conversation_patterns.get("flags", [])
                     ),
-                    profile_consistency_score=profile_consistency[
-                        "consistency_score"
-                    ],
+                    profile_consistency_score=profile_consistency_data.get(
+                        "consistency_score", 0.0
+                    ),
                     created_at=datetime.utcnow(),
                 )
-                session.add(assessment)
+                session.add(db_assessment)
 
                 await session.commit()
 
                 # Format tier for display
                 tier_display = tier_classification.replace("_", " ").title()
 
-                # Build response content
-                content_text = f"""**Authenticity Assessment Complete**
+                # Build red flags list
+                red_flags_text = ""
+                if assessment.get("red_flags"):
+                    red_flags_text = "\n**🚩 Red Flags Detected:**\n"
+                    for flag in assessment["red_flags"]:
+                        severity_emoji = "⚠️" if flag.get("severity") == "medium" else "🔴"
+                        red_flags_text += f"{severity_emoji} {flag.get('type', 'unknown')}: {flag.get('evidence', 'No details')}\n"
+
+                content_text = f"""**🔍 Authenticity Assessment Complete**
 
 **Confidence Score**: {confidence_score:.1f}/100
 **Tier**: {tier_display}
 
-{explanation}
+**Assessment**: {explanation}
 
-**Analysis Breakdown:**
-- Photo Verification: {photo_result['matches_found']} matches found, Stock photo: {'Yes' if photo_result['stock_photo_detected'] else 'No'}
-- Conversation Patterns: {'Automated responses detected' if conversation_patterns['automated_responses_detected'] else 'Natural conversation flow'} ({conversation_patterns['message_count']} messages analyzed)
-- Profile Consistency: {profile_consistency['consistency_score']:.1f}% consistent
+{red_flags_text}
+
+**Profile Consistency**: {assessment.get('profile_consistency', {}).get('consistency_score', 0):.1f}/100
+
+**Evidence**: {evidence_summary}
 """
 
                 return {
@@ -197,11 +307,7 @@ async def check_authenticity_tool(args: dict[str, Any]) -> dict[str, Any]:
                         "confidence_score": confidence_score,
                         "tier_classification": tier_classification,
                         "processing_time_ms": processing_time,
-                        "indicators": {
-                            "photo_analysis": photo_result,
-                            "conversation_patterns": conversation_patterns,
-                            "profile_consistency": profile_consistency,
-                        },
+                        "assessment": assessment,
                     },
                 }
 
@@ -248,72 +354,3 @@ async def check_authenticity_tool(args: dict[str, Any]) -> dict[str, Any]:
             ],
             "metadata": {"error": "TOOL_EXECUTION_FAILED", "message": str(e)},
         }
-
-
-def _calculate_confidence_score(
-    photo_result: dict[str, Any],
-    conversation_patterns: dict[str, Any],
-    profile_consistency: dict[str, Any],
-) -> float:
-    """
-    Calculate overall confidence score from individual indicators.
-
-    Weighting:
-    - Photo analysis: 40%
-    - Conversation patterns: 30%
-    - Profile consistency: 30%
-    """
-    # Photo score (inverted - high confidence means concerns)
-    photo_score = min(
-        100, photo_result["confidence"] + (photo_result["matches_found"] * 10)
-    )
-
-    # Patterns score
-    patterns_score = 0
-    if conversation_patterns.get("automated_responses_detected", False):
-        patterns_score += 50
-    patterns_score += len(conversation_patterns.get("flags", [])) * 15
-    patterns_score = min(100, patterns_score)
-
-    # Consistency score (inverted - low consistency means concerns)
-    consistency_concerns = 100 - profile_consistency["consistency_score"]
-
-    # Weighted average
-    overall_score = (
-        photo_score * 0.4 + patterns_score * 0.3 + consistency_concerns * 0.3
-    )
-
-    return round(overall_score, 2)
-
-
-def _generate_explanation(
-    tier: str,
-    photo_result: dict[str, Any],
-    conversation_patterns: dict[str, Any],
-    profile_consistency: dict[str, Any],
-) -> str:
-    """Generate user-friendly explanation of assessment."""
-    if tier == "insufficient_data":
-        return "Insufficient conversation history to perform full assessment. Continue chatting to gather more data."
-
-    concerns = []
-
-    if photo_result.get("stock_photo_detected", False):
-        concerns.append("profile photo appears to be a stock image")
-
-    if photo_result.get("matches_found", 0) > 5:
-        concerns.append(
-            f"photo found on {photo_result['matches_found']} other websites"
-        )
-
-    if conversation_patterns.get("automated_responses_detected", False):
-        concerns.append("responses may be automated or scripted")
-
-    if "minimal_bio" in profile_consistency.get("inconsistencies_found", []):
-        concerns.append("profile has minimal biographical information")
-
-    if len(concerns) == 0:
-        return "Profile appears genuine based on available data."
-
-    concerns_text = "; ".join(concerns)
-    return f"Some concerns detected: {concerns_text}. Exercise caution and trust your instincts."

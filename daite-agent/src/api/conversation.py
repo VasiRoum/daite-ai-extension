@@ -2,20 +2,23 @@
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime
 from typing import Any
 
+from claude_agent_sdk import query, ClaudeAgentOptions
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_db_session
 from src.models.ai_request import AIRequest, FeatureType, ResultStatus
+from src.models.conversation import Conversation
 from src.models.conversation_prompt import ConversationPrompt
-from src.services.analysis import get_analysis_service
+from src.models.message import Message
 from src.services.content_moderation import get_content_moderation_service
-from src.services.prompt_generator import get_prompt_generator
 from src.services.rate_limiter import RateLimiter
 from src.validators import InputValidator, ValidationError
 
@@ -171,17 +174,104 @@ async def suggest_conversation(
                 },
             )
 
-        # Detect conversation stage
-        analysis_service = get_analysis_service()
-        conversation_stage = await analysis_service.detect_conversation_stage(
-            session, conversation_id
+        # Fetch conversation and messages for context
+        conversation = await session.get(Conversation, conversation_id)
+        if not conversation:
+            raise ValueError(f"Conversation {conversation_id} not found")
+
+        stmt = (
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.sent_at.asc())
+        )
+        result = await session.execute(stmt)
+        messages = list(result.scalars().all())
+
+        # Build context for Claude
+        context_parts = []
+        context_parts.append("**CONVERSATION CONTEXT:**")
+        context_parts.append(f"Participants: {conversation.user1_id} and {conversation.user2_id}")
+        context_parts.append(f"Total messages: {len(messages)}")
+        context_parts.append("")
+        context_parts.append("**FULL CONVERSATION:**")
+        for msg in messages:
+            sender = "User A" if msg.sender_id == conversation.user1_id else "User B"
+            context_parts.append(f"{sender}: {msg.content}")
+
+        context = "\n".join(context_parts)
+
+        # Build prompt for Claude with agentic reasoning
+        claude_prompt = f"""You are an elite dating conversation coach specializing in witty, charming communication.
+
+{context}
+
+**YOUR TASK:**
+Analyze this conversation deeply and generate {max_suggestions} contextual conversation suggestions for the requesting user.
+
+**THINK STEP-BY-STEP:**
+1. **Deep Analysis**: What's the conversation dynamic? Energy level? Rapport stage?
+2. **Strategic Intent**: What move would naturally progress this connection?
+3. **Craft with Precision**: Create suggestions that feel authentic, not scripted
+4. **Self-Critique**: Would YOU actually say this? Is it too try-hard? Too boring?
+
+**OUTPUT FORMAT (JSON only):**
+{{
+  "conversation_stage": "initial|mid|stalled|transition",
+  "suggestions": [
+    {{
+      "prompt_text": "Your witty, natural suggestion here",
+      "relevance_score": 85,
+      "prompt_type": "question|compliment|callback|playful",
+      "context_explanation": "Why this works in this context",
+      "suggested_for_stage": "Same as conversation_stage"
+    }}
+  ]
+}}
+
+Remember: BORING is worse than slightly forward. GENERIC is worse than taking a small risk.
+Output ONLY the JSON, nothing else."""
+
+        # Use Claude Agent SDK query() with extended thinking
+        options = ClaudeAgentOptions(
+            system_prompt="""You are an elite dating conversation coach with expertise in witty, charming communication.
+
+Your suggestions should:
+- Feel authentic and personalized
+- Match the conversation's tone and energy
+- Avoid clichés and generic responses
+- Take calculated risks to stand out
+- Build genuine connection, not just fill silence
+
+Think deeply about context, personality, and timing before every suggestion.""",
+            model="claude-sonnet-4-5-20250929",  # Extended thinking enabled automatically
+            permission_mode="bypassPermissions",
         )
 
-        # Generate conversation prompts
-        prompt_generator = get_prompt_generator()
-        prompts = await prompt_generator.generate_conversation_prompts(
-            session, conversation_id, conversation_stage, max_suggestions
-        )
+        logger.info(f"Querying Claude for conversation suggestions (conv: {conversation_id})")
+        response_text = ""
+
+        async for message in query(prompt=claude_prompt, options=options):
+            # Extract text from AssistantMessage
+            if hasattr(message, 'content') and message.content:
+                for block in message.content:
+                    if hasattr(block, 'text'):
+                        response_text += block.text
+
+        logger.info(f"Received response: {len(response_text)} characters")
+
+        # Parse JSON response
+        try:
+            suggestions_data = json.loads(response_text)
+        except json.JSONDecodeError:
+            # Try to extract JSON from markdown code blocks
+            json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', response_text, re.DOTALL)
+            if json_match:
+                suggestions_data = json.loads(json_match.group(1))
+            else:
+                raise ValueError(f"Failed to parse JSON from Claude response: {response_text[:200]}")
+
+        conversation_stage = suggestions_data["conversation_stage"]
+        prompts = suggestions_data["suggestions"]
 
         # Calculate processing time
         processing_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
@@ -213,7 +303,7 @@ async def suggest_conversation(
                 ai_request_id=request_id,
                 prompt_text=prompt["prompt_text"],
                 relevance_score=prompt["relevance_score"],
-                conversation_stage=prompt["suggested_for_stage"],  # Map to conversation_stage
+                conversation_stage=prompt["suggested_for_stage"],
                 context_explanation=prompt.get("context_explanation"),
                 created_at=datetime.utcnow(),
             )
@@ -223,7 +313,7 @@ async def suggest_conversation(
                 ConversationPromptResult(
                     prompt_text=prompt["prompt_text"],
                     relevance_score=prompt["relevance_score"],
-                    prompt_type=prompt["prompt_type"],
+                    prompt_type=prompt.get("prompt_type", "general"),  # Default if not provided
                     context_explanation=prompt.get("context_explanation"),
                     suggested_for_stage=prompt["suggested_for_stage"],
                 )

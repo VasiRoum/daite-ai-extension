@@ -54,6 +54,7 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     logger.info("Shutting down D-AI-TE Agent...")
+
     await close_database()
     logger.info("✓ Database connections closed")
 

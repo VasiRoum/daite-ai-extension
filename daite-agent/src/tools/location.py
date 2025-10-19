@@ -2,17 +2,19 @@
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import tool
-from sqlalchemy.ext.asyncio import AsyncSession
+from claude_agent_sdk import tool, query, ClaudeAgentOptions
+from sqlalchemy import select
 
 from src.db import get_db_session
 from src.models.activity_suggestion import ActivitySuggestion
 from src.models.ai_request import AIRequest, FeatureType, ResultStatus
-from src.services.analysis import get_analysis_service
+from src.models.conversation import Conversation
+from src.models.message import Message
 from src.services.places_client import get_places_client
 from src.services.rate_limiter import RateLimiter
 
@@ -78,19 +80,60 @@ async def suggest_locations_tool(args: dict[str, Any]) -> dict[str, Any]:
                 }
 
             try:
-                # Extract interests from conversation
-                analysis_service = get_analysis_service()
-                interests = await analysis_service.extract_interests_from_conversation(
-                    session, conversation_id
+                # Fetch conversation and messages
+                conversation = await session.get(Conversation, conversation_id)
+                if not conversation:
+                    return {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": f"Conversation {conversation_id} not found in the system.",
+                            }
+                        ],
+                        "metadata": {"error": "CONVERSATION_NOT_FOUND"},
+                    }
+
+                stmt = (
+                    select(Message)
+                    .where(Message.conversation_id == conversation_id)
+                    .order_by(Message.sent_at.asc())
                 )
+                result = await session.execute(stmt)
+                messages = list(result.scalars().all())
+
+                # Build context for Claude
+                context_parts = []
+                context_parts.append("**CONVERSATION:**")
+                for msg in messages:
+                    sender = "User A" if msg.sender_id == conversation.user1_id else "User B"
+                    context_parts.append(f"{sender}: {msg.content}")
+
+                context = "\n".join(context_parts)
 
                 # Get nearby venues using Google Places
                 places_client = get_places_client()
                 venues = await places_client.get_nearby_venues(
-                    user_lat, user_lon, interests, radius_meters
+                    user_lat,
+                    user_lon,
+                    [],  # No pre-filtering, let Claude analyze
+                    radius_meters,
                 )
 
                 if not venues:
+                    processing_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+                    ai_request = AIRequest(
+                        id=request_id,
+                        user_id=user_id,
+                        conversation_id=conversation_id,
+                        feature_type=FeatureType.LOCATION.value,
+                        request_data=json.dumps(args),
+                        processing_time_ms=processing_time,
+                        result_status=ResultStatus.SUCCESS.value,
+                        created_at=datetime.utcnow(),
+                    )
+                    session.add(ai_request)
+                    await session.commit()
+
                     return {
                         "content": [
                             {
@@ -100,25 +143,109 @@ async def suggest_locations_tool(args: dict[str, Any]) -> dict[str, Any]:
                         ],
                         "metadata": {
                             "error": "NO_VENUES_FOUND",
-                            "interests": interests,
+                            "processing_time_ms": processing_time,
                         },
                     }
 
-                # Calculate relevance scores and rank venues
+                # Use Claude to analyze conversation and score venues
+                venues_json = json.dumps([{
+                    "name": v["name"],
+                    "address": v["address"],
+                    "distance_meters": v["distance_meters"],
+                    "rating": v.get("rating"),
+                    "price_level": v.get("price_level"),
+                    "types": v.get("types", []),
+                } for v in venues[:20]], indent=2)  # Limit to 20 to avoid token limits
+
+                claude_prompt = f"""You are a dating venue recommendation expert.
+
+{context}
+
+**AVAILABLE VENUES NEARBY:**
+{venues_json}
+
+**YOUR TASK:**
+Analyze the conversation and recommend the top 3-5 venues that would be perfect for these two people.
+
+**THINK STEP-BY-STEP:**
+1. **Personality Detection**: What's their vibe? Introvert/extrovert? Adventurous/calm?
+2. **Explicit Preferences**: What did they mention? (coffee, hiking, art, etc.)
+3. **Implicit Preferences**: What can you infer from their conversation style?
+4. **Red Flags to Avoid**: Any signs they'd hate certain venues? (sobriety, anxiety, budget concerns)
+5. **Synthesize**: Which venues match their personality AND conversation topics?
+
+**OUTPUT FORMAT (JSON only):**
+{{
+  "top_venues": [
+    {{
+      "name": "Exact venue name from list",
+      "relevance_score": 85,
+      "relevance_explanation": "Why this venue is perfect for them (2-3 sentences)"
+    }}
+  ],
+  "preferences": {{
+    "atmosphere": "cozy|energetic|quiet|social",
+    "reasoning": "Brief summary of what you detected from conversation",
+    "avoid": ["things to avoid based on conversation"]
+  }}
+}}
+
+Output ONLY the JSON, nothing else. Select 3-5 venues maximum."""
+
+                options = ClaudeAgentOptions(
+                    system_prompt="You are an expert at matching people's personalities and interests to perfect date venues.",
+                    model="claude-sonnet-4-5-20250929",
+                    permission_mode="bypassPermissions",
+                )
+
+                logger.info(f"Querying Claude for venue recommendations (conv: {conversation_id})")
+                response_text = ""
+
+                async for message in query(prompt=claude_prompt, options=options):
+                    if hasattr(message, 'content') and message.content:
+                        for block in message.content:
+                            if hasattr(block, 'text'):
+                                response_text += block.text
+
+                # Parse JSON response
+                try:
+                    recommendations = json.loads(response_text)
+                except json.JSONDecodeError:
+                    json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', response_text, re.DOTALL)
+                    if json_match:
+                        recommendations = json.loads(json_match.group(1))
+                    else:
+                        raise ValueError(f"Failed to parse JSON from Claude: {response_text[:200]}")
+
+                # Match recommended venues back to full venue data
                 scored_venues = []
-                for venue in venues:
-                    relevance_score, explanation = analysis_service.calculate_venue_relevance(
-                        venue, interests, venue["distance_meters"]
-                    )
-                    scored_venues.append({
-                        **venue,
-                        "relevance_score": relevance_score,
-                        "relevance_explanation": explanation,
-                    })
+                for rec in recommendations["top_venues"]:
+                    matching_venue = next((v for v in venues if v["name"] == rec["name"]), None)
+                    if matching_venue:
+                        scored_venues.append({
+                            **matching_venue,
+                            "relevance_score": rec["relevance_score"],
+                            "relevance_explanation": rec["relevance_explanation"],
+                        })
 
                 # Sort by relevance score and take top 5
                 scored_venues.sort(key=lambda v: v["relevance_score"], reverse=True)
                 top_venues = scored_venues[:5]
+                venue_preferences = recommendations["preferences"]
+
+                if not top_venues:
+                    return {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "No suitable venues found. Try expanding the search radius.",
+                            }
+                        ],
+                        "metadata": {
+                            "error": "NO_VENUES_FOUND",
+                            "agentic_preferences": venue_preferences,
+                        },
+                    }
 
                 # Calculate processing time
                 processing_time = int(
@@ -159,27 +286,33 @@ async def suggest_locations_tool(args: dict[str, Any]) -> dict[str, Any]:
 
                 await session.commit()
 
-                # Build response content
-                content_text = f"""**Location Suggestions Ready**
+                # Build response content with AGENTIC INSIGHTS
+                content_text = f"""**🎯 Personalized Location Suggestions**
 
-Found {len(top_venues)} venues based on your conversation!
+{venue_preferences.get('reasoning', 'Based on your conversation, here are personalized venue suggestions!')}
+
+**Recommended Atmosphere:** {venue_preferences.get('atmosphere', 'Comfortable and conversation-friendly')}
+
+Found {len(top_venues)} perfectly matched venues:
 
 """
                 for idx, venue in enumerate(top_venues, 1):
                     distance_km = venue["distance_meters"] / 1000
-                    rating_str = f"{venue['rating']}/5.0" if venue.get("rating") else "No rating"
+                    rating_str = f"⭐ {venue['rating']}/5.0" if venue.get("rating") else "No rating yet"
                     price_str = "$" * venue["price_level"] if venue.get("price_level") else "N/A"
-                    open_str = "Open now" if venue.get("is_open_now") else "Closed"
+                    open_str = "✅ Open now" if venue.get("is_open_now") else "❌ Closed"
 
-                    content_text += f"""**{idx}. {venue['name']}**
-- {venue['address']}
-- Distance: {distance_km:.1f} km
-- Rating: {rating_str}
-- Price: {price_str}
-- Status: {open_str}
-- Why: {venue['relevance_explanation']}
+                    content_text += f"""**{idx}. {venue['name']}** (Score: {venue['relevance_score']:.0f}/100)
+📍 {venue['address']} • {distance_km:.1f} km away
+{rating_str} • {price_str} • {open_str}
+💡 **Why this works:** {venue['relevance_explanation']}
 
 """
+
+                # Add avoid notes if any
+                avoid_list = venue_preferences.get('avoid', [])
+                if avoid_list:
+                    content_text += f"\n⚠️ **Avoiding:** {', '.join(avoid_list)}\n"
 
                 return {
                     "content": [{"type": "text", "text": content_text}],
@@ -187,7 +320,7 @@ Found {len(top_venues)} venues based on your conversation!
                         "request_id": request_id,
                         "suggestions_count": len(top_venues),
                         "processing_time_ms": processing_time,
-                        "interests_detected": interests,
+                        "agentic_preferences": venue_preferences,
                         "venues": top_venues,
                     },
                 }

@@ -2,18 +2,22 @@
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime
 from typing import Any
 
+from claude_agent_sdk import query, ClaudeAgentOptions
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db import get_db_session
 from src.models.activity_suggestion import ActivitySuggestion
 from src.models.ai_request import AIRequest, FeatureType, ResultStatus
-from src.services.analysis import get_analysis_service
+from src.models.conversation import Conversation
+from src.models.message import Message
 from src.services.places_client import get_places_client
 from src.services.rate_limiter import RateLimiter
 from src.validators import InputValidator, ValidationError
@@ -131,28 +135,39 @@ async def suggest_locations(
         )
 
     try:
-        # Extract interests from conversation
-        analysis_service = get_analysis_service()
-        interests = await analysis_service.extract_interests_from_conversation(
-            session, conversation_id
-        )
+        # Fetch conversation and messages
+        conversation = await session.get(Conversation, conversation_id)
+        if not conversation:
+            raise ValueError(f"Conversation {conversation_id} not found")
 
-        logger.info(f"Extracted interests for conversation {conversation_id}: {interests}")
+        stmt = (
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.sent_at.asc())
+        )
+        result = await session.execute(stmt)
+        messages = list(result.scalars().all())
+
+        # Build context for Claude
+        context_parts = []
+        context_parts.append("**CONVERSATION:**")
+        for msg in messages:
+            sender = "User A" if msg.sender_id == conversation.user1_id else "User B"
+            context_parts.append(f"{sender}: {msg.content}")
+
+        context = "\n".join(context_parts)
 
         # Get nearby venues using Google Places
         places_client = get_places_client()
         venues = await places_client.get_nearby_venues(
             user_lat,
             user_lon,
-            interests,
+            [],  # No pre-filtering, let Claude analyze
             radius_meters,
         )
 
         if not venues:
-            # Return empty suggestions list instead of 404
             processing_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
-
-            # Create AI request record
             ai_request = AIRequest(
                 id=request_id,
                 user_id=user_id,
@@ -173,16 +188,86 @@ async def suggest_locations(
                 created_at=datetime.utcnow().isoformat(),
             )
 
-        # Calculate relevance scores and rank venues
+        # Use Claude to analyze conversation and score venues
+        venues_json = json.dumps([{
+            "name": v["name"],
+            "address": v["address"],
+            "distance_meters": v["distance_meters"],
+            "rating": v.get("rating"),
+            "price_level": v.get("price_level"),
+            "types": v.get("types", []),
+        } for v in venues[:20]], indent=2)  # Limit to 20 to avoid token limits
+
+        claude_prompt = f"""You are a dating venue recommendation expert.
+
+{context}
+
+**AVAILABLE VENUES NEARBY:**
+{venues_json}
+
+**YOUR TASK:**
+Analyze the conversation and recommend the top 3-5 venues that would be perfect for these two people.
+
+**THINK STEP-BY-STEP:**
+1. **Personality Detection**: What's their vibe? Introvert/extrovert? Adventurous/calm?
+2. **Explicit Preferences**: What did they mention? (coffee, hiking, art, etc.)
+3. **Implicit Preferences**: What can you infer from their conversation style?
+4. **Red Flags to Avoid**: Any signs they'd hate certain venues? (sobriety, anxiety, budget concerns)
+5. **Synthesize**: Which venues match their personality AND conversation topics?
+
+**OUTPUT FORMAT (JSON only):**
+{{
+  "top_venues": [
+    {{
+      "name": "Exact venue name from list",
+      "relevance_score": 85,
+      "relevance_explanation": "Why this venue is perfect for them (2-3 sentences)"
+    }}
+  ],
+  "preferences": {{
+    "atmosphere": "cozy|energetic|quiet|social",
+    "reasoning": "Brief summary of what you detected from conversation",
+    "avoid": ["things to avoid based on conversation"]
+  }}
+}}
+
+Output ONLY the JSON, nothing else. Select 3-5 venues maximum."""
+
+        options = ClaudeAgentOptions(
+            system_prompt="You are an expert at matching people's personalities and interests to perfect date venues.",
+            model="claude-sonnet-4-5-20250929",
+            permission_mode="bypassPermissions",
+        )
+
+        logger.info(f"Querying Claude for venue recommendations (conv: {conversation_id})")
+        response_text = ""
+
+        async for message in query(prompt=claude_prompt, options=options):
+            if hasattr(message, 'content') and message.content:
+                for block in message.content:
+                    if hasattr(block, 'text'):
+                        response_text += block.text
+
+        # Parse JSON response
+        try:
+            recommendations = json.loads(response_text)
+        except json.JSONDecodeError:
+            json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', response_text, re.DOTALL)
+            if json_match:
+                recommendations = json.loads(json_match.group(1))
+            else:
+                raise ValueError(f"Failed to parse JSON from Claude: {response_text[:200]}")
+
+        # Match recommended venues back to full venue data and build scored list
         scored_venues = []
-        for venue in venues:
-            relevance_score, explanation = analysis_service.calculate_venue_relevance(
-                venue, interests, venue["distance_meters"]
-            )
-            scored_venues.append({
-                **venue,
-                "relevance_score": relevance_score,
-                "relevance_explanation": explanation,
+        for rec in recommendations["top_venues"]:
+            # Find matching venue in original list
+            matching_venue = next((v for v in venues if v["name"] == rec["name"]), None)
+            if matching_venue:
+                scored_venues.append({
+                    **matching_venue,
+                    "relevance_score": rec["relevance_score"],
+                    "relevance_explanation": rec["relevance_explanation"],
             })
 
         # Sort by relevance score and take top 5
