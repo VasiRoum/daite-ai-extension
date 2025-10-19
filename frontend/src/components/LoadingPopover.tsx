@@ -61,24 +61,39 @@ export default function LoadingPopover({ agentType }: LoadingPopoverProps) {
   }, [messages.length]);
 
   return (
-    <div style={styles.popover} role="status" aria-live="polite">
-      <div style={styles.popoverContent}>
-        <div style={styles.spinner}>⏳</div>
-        <p style={styles.message}>{messages[messageIndex]}</p>
-        <div style={styles.progressBar}>
-          <div
-            style={{
-              ...styles.progressFill,
-              width: `${((messageIndex + 1) / messages.length) * 100}%`,
-            }}
-          />
+    <>
+      <div style={styles.backdrop} aria-hidden="true" />
+      <div style={styles.popover} role="status" aria-live="polite">
+        <div style={styles.popoverContent}>
+          <div style={styles.spinner}>⏳</div>
+          <p style={styles.message}>{messages[messageIndex]}</p>
+          <div style={styles.progressBar}>
+            <div
+              style={{
+                ...styles.progressFill,
+                width: `${((messageIndex + 1) / messages.length) * 100}%`,
+              }}
+            />
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
 const styles: Record<string, React.CSSProperties> = {
+  backdrop: {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    backdropFilter: 'blur(8px)',
+    WebkitBackdropFilter: 'blur(8px)',
+    zIndex: 1001,
+    animation: 'fadeInBackdrop 0.3s ease-out',
+  },
   popover: {
     position: 'fixed',
     top: '50%',
@@ -91,7 +106,7 @@ const styles: Record<string, React.CSSProperties> = {
     zIndex: 1002,
     minWidth: '320px',
     maxWidth: '400px',
-    animation: 'fadeIn 0.3s ease-in',
+    animation: 'fadeInScale 0.3s ease-out',
   },
   popoverContent: {
     display: 'flex',
