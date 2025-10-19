@@ -89,11 +89,13 @@ async def health_check():
 
 # Include API routers
 from src.api.agent import router as agent_router
+from src.api.conversation import router as conversation_router
 from src.api.conversations import router as conversations_router
 from src.api.location import router as location_router
 from src.api.messages import router as messages_router
 
 app.include_router(agent_router)
+app.include_router(conversation_router)
 app.include_router(location_router)
 app.include_router(conversations_router)
 app.include_router(messages_router)

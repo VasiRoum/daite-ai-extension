@@ -24,15 +24,29 @@ make run               # Run dev server with hot-reload (localhost:8000)
 make test              # Run all tests with coverage
 make test-unit         # Run unit tests only
 make test-integration  # Run integration tests only
+make test-watch        # Run tests in watch mode
 make coverage          # Generate HTML coverage report
 
 # Code quality
 make lint              # Run ruff + mypy
+make lint-fix          # Run linters and auto-fix issues
 make format            # Format code with ruff
+make format-check      # Check formatting without modifying
 make type-check        # Run mypy type checking
+
+# Dependency management
+make lock              # Update uv.lock file
+make sync              # Sync environment with uv.lock
+make upgrade           # Upgrade all dependencies
+make upgrade-pkg PKG=  # Upgrade specific package
+
+# Database
+make db-migrate        # Run database migrations (Alembic)
+make db-reset          # Reset database
 
 # Docker
 make docker-up         # Start all services with Docker Compose
+make docker-up-d       # Start services in background
 make docker-logs       # View agent logs
 make docker-shell      # Open shell in agent container
 ```
@@ -85,11 +99,12 @@ validators.py          # Input validation (Pydantic)
 ```
 
 **Key patterns:**
-- **Claude Agent SDK MCP Server**: All three tools registered in `agent.py` line 126
+- **Claude Agent SDK MCP Server**: All three tools registered in `agent.py:127-130`
 - **API → Service → DB**: API routes call service layer, which handles business logic and DB operations
 - **Async throughout**: Uses `aiosqlite`, all DB operations are async
 - **Rate limiting**: 10 requests/hour per feature (enforced in services)
 - **Data retention**: 30-day rolling window, soft deletes in `ai_requests`
+- **Dependencies**: Managed via `pyproject.toml` and `uv.lock` (not requirements.txt)
 
 ### Frontend Structure (frontend/src/)
 
@@ -114,6 +129,20 @@ App.tsx                # Main app component with routing
 - **Schema**: `schema.sql` defines 8 tables (users, profiles, conversations, messages, ai_requests, authenticity_assessments, activity_suggestions, conversation_prompts)
 - **Migrations**: Managed by `db/migrations.py`, auto-run on startup
 - **Location**: `./database/daite.db` (Docker: `/app/database/daite.db`)
+
+### Project Automation (.specify/)
+
+The project includes automation scripts for feature development:
+
+```
+.specify/scripts/bash/
+├── create-new-feature.sh    # Create new feature from specification
+├── check-prerequisites.sh   # Verify environment prerequisites
+├── setup-plan.sh           # Generate implementation plan
+└── update-agent-context.sh # Update agent context
+```
+
+These scripts streamline the feature development workflow and ensure consistency across the project.
 
 ## Testing Strategy
 
@@ -201,7 +230,7 @@ The backend implements a **Claude Agent SDK MCP (Model Context Protocol) server*
 - `suggest_locations_tool`: Generates context-aware venue suggestions
 - `suggest_conversation_tool`: Creates conversation prompts
 
-MCP server initialization: `src/agent.py:126-129`
+MCP server initialization: `src/agent.py:127-130`
 
 ### Rate Limiting
 
@@ -277,4 +306,3 @@ npm test -- src/components/AuthenticityCheck.test.tsx
 - Upgrade dependencies: `make upgrade`
 
 **Frontend uses npm** (standard React/Vite tooling).
-- always warn about the context remaining and before starting a new task make sure the left over context is enough for the task or not. if not ask the user to use compact
