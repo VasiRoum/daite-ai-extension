@@ -10,7 +10,7 @@
 ✅ **Phase 3: User Story 1 (Authenticity)** - COMPLETE (18/18 tasks)
   - ✅ Implementation complete (T035-T048)
   - ✅ Tests complete (T031-T034): Contract, Integration, Unit, E2E
-  - ✅ Services running: Agent on :8000, Frontend on :5173
+  - ✅ Services running: Agent on :8000, Frontend on :42069
   - ✅ Database initialized with schema and migrations
   - ✅ Claude Agent SDK MCP server with check_authenticity tool
 ✅ **Phase 4: User Story 2 (Location)** - COMPLETE (20/20 tasks)
@@ -56,10 +56,10 @@ nano .env
 # 4. Start services with Docker Compose
 docker-compose up --build
 
-# 5. Open browser to http://localhost:5173
+# 5. Open browser to http://localhost:42069
 ```
 
-The agent backend runs on `:8000`, frontend on `:5173`, and SQLite database is auto-initialized.
+The agent backend runs on `:8000`, frontend on `:42069`, and SQLite database is auto-initialized.
 
 ### Local Development with uv (Recommended for Development)
 

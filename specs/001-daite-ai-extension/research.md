@@ -502,7 +502,7 @@ services:
   frontend:
     build: ./frontend
     ports:
-      - "5173:5173"  # Vite dev server
+      - "42069:42069"  # Vite dev server
     volumes:
       - ./frontend:/app
       - /app/node_modules  # Prevent node_modules sync
@@ -528,15 +528,15 @@ DATA_RETENTION_DAYS=30
 
 ## Summary of Key Decisions
 
-| Area | Technology | Version/Package | Rationale |
-|------|-----------|----------------|-----------|
-| AI Agent Framework | Claude Agent SDK (Python) | `claude-agent-sdk` 0.1.1, Python 3.10+ | Structured tool calling, conversation management, type safety |
-| Frontend | Vite + React + TypeScript | Vite 5.x, React 18.x, TypeScript 5.3+ | Fast HMR, modern tooling, mature ecosystem |
-| Database | SQLite with async | `aiosqlite`, `sqlite+aiosqlite:///` | Zero-config, async support, sufficient for demo scale |
-| Photo Verification | PimEyes API (REST) | `httpx` async client (no official SDK) | Spec requirement, industry-standard, requires direct HTTP integration |
-| Location Data | Google Places API | `google-maps-places` with `PlacesAsyncClient` | Comprehensive venue data, real-time info, official async client |
-| Testing | Vitest + pytest + Playwright | - | Multi-layered coverage for frontend, backend, E2E |
-| Development Environment | Docker Compose | - | Consistency, isolation, easy orchestration |
+| Area                    | Technology                   | Version/Package                               | Rationale                                                             |
+| ----------------------- | ---------------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| AI Agent Framework      | Claude Agent SDK (Python)    | `claude-agent-sdk` 0.1.1, Python 3.10+        | Structured tool calling, conversation management, type safety         |
+| Frontend                | Vite + React + TypeScript    | Vite 5.x, React 18.x, TypeScript 5.3+         | Fast HMR, modern tooling, mature ecosystem                            |
+| Database                | SQLite with async            | `aiosqlite`, `sqlite+aiosqlite:///`           | Zero-config, async support, sufficient for demo scale                 |
+| Photo Verification      | PimEyes API (REST)           | `httpx` async client (no official SDK)        | Spec requirement, industry-standard, requires direct HTTP integration |
+| Location Data           | Google Places API            | `google-maps-places` with `PlacesAsyncClient` | Comprehensive venue data, real-time info, official async client       |
+| Testing                 | Vitest + pytest + Playwright | -                                             | Multi-layered coverage for frontend, backend, E2E                     |
+| Development Environment | Docker Compose               | -                                             | Consistency, isolation, easy orchestration                            |
 
 **Key Research Findings**:
 - **Python Version Updated**: Changed from 3.11+ to 3.10+ (Claude Agent SDK requirement)

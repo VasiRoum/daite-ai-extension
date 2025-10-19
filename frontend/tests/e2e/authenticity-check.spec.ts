@@ -80,7 +80,7 @@ const MOCK_RATE_LIMIT_RESPONSE = {
 test.describe('Authenticity Check UI Flow', () => {
   test.beforeEach(async ({ page }) => {
     // Navigate to chat interface
-    await page.goto('http://localhost:5173');
+    await page.goto('http://localhost:42069');
 
     // Wait for chat interface to load
     await expect(page.locator('[data-testid="chat-interface"]')).toBeVisible();

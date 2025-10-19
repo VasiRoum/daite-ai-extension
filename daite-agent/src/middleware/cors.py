@@ -7,7 +7,7 @@ def configure_cors(app) -> None:
     """
     Configure CORS middleware for FastAPI application.
 
-    Allows frontend (running on localhost:5173) to communicate with agent backend.
+    Allows frontend (running on localhost:42069) to communicate with agent backend.
 
     Args:
         app: FastAPI application instance
@@ -15,8 +15,8 @@ def configure_cors(app) -> None:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
-            "http://localhost:5173",  # Vite dev server
-            "http://127.0.0.1:5173",  # Alternative localhost
+            "http://localhost:42069",  # Vite dev server
+            "http://127.0.0.1:42069",  # Alternative localhost
             "http://localhost:5174",  # Vite dev server (alternative port)
             "http://127.0.0.1:5174",  # Alternative localhost
             "http://localhost:3000",  # Alternative React dev port

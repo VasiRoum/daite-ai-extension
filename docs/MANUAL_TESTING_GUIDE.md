@@ -33,7 +33,7 @@ bun install && bun run dev
 ```
 
 **Access:**
-- Frontend: http://localhost:5173
+- Frontend: http://localhost:42069
 - Backend API: http://localhost:8000
 - API Docs: http://localhost:8000/docs
 
@@ -217,7 +217,7 @@ npm run dev
 ```
   VITE v5.x.x  ready in 234 ms
 
-  ➜  Local:   http://localhost:5173/
+  ➜  Local:   http://localhost:42069/
   ➜  Network: use --host to expose
   ➜  press h + enter to show help
 ```
@@ -225,7 +225,7 @@ npm run dev
 ### Step 5: Verify Frontend is Running
 
 **Test 1: Load Application**
-- Visit: http://localhost:5173
+- Visit: http://localhost:42069
 - Should see: D-AI-TE chat interface
 - No console errors in browser DevTools
 
@@ -244,7 +244,7 @@ npm run dev
 #### 1. Authenticity Tool (Tick ✓)
 
 **Test Steps:**
-1. Open http://localhost:5173
+1. Open http://localhost:42069
 2. Click the **"✨ AI"** button
 3. Select **"Tick - Verify Authenticity"**
 4. Enter test data:
@@ -523,14 +523,14 @@ mkdir -p daite-agent/database
 
 ### Frontend Issues
 
-#### Port 5173 Already in Use
+#### Port 42069 Already in Use
 
-**Problem:** `Port 5173 is in use`
+**Problem:** `Port 42069 is in use`
 
 **Solution:**
 ```bash
-# Kill process on port 5173
-lsof -ti:5173 | xargs kill -9
+# Kill process on port 42069
+lsof -ti:42069 | xargs kill -9
 
 # OR run on different port
 bun run dev -- --port 5174
@@ -745,7 +745,7 @@ print(response.json())
 - [ ] Backend dependencies installed (`make setup`)
 - [ ] Frontend dependencies installed (`bun install`)
 - [ ] Database directory created
-- [ ] Ports 8000 and 5173 available
+- [ ] Ports 8000 and 42069 available
 
 ### Backend Health
 - [ ] Health endpoint returns 200
@@ -754,7 +754,7 @@ print(response.json())
 - [ ] Database file created at `daite-agent/database/daite.db`
 
 ### Frontend Health
-- [ ] App loads at localhost:5173
+- [ ] App loads at localhost:42069
 - [ ] No console errors in browser
 - [ ] AI button visible and clickable
 - [ ] Modal opens when clicking AI button
@@ -790,7 +790,7 @@ cd frontend && bun run dev
 ```
 
 ### Access Points
-- App: http://localhost:5173
+- App: http://localhost:42069
 - API: http://localhost:8000
 - Docs: http://localhost:8000/docs
 

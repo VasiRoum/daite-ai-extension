@@ -38,11 +38,11 @@ nano .env
 # 5. Start all services with Docker Compose
 docker-compose up --build
 
-# 6. Open browser to http://localhost:5173
+# 6. Open browser to http://localhost:42069
 # You should see the D-AI-TE chat interface!
 ```
 
-**That's it!** The agent backend runs on `:8000`, frontend on `:5173`, and SQLite database is auto-initialized.
+**That's it!** The agent backend runs on `:8000`, frontend on `:42069`, and SQLite database is auto-initialized.
 
 ---
 
@@ -114,7 +114,7 @@ curl http://localhost:8000/health
 # {"status": "healthy", "version": "1.0.0"}
 
 # Check frontend
-curl http://localhost:5173
+curl http://localhost:42069
 
 # Should return HTML of React app
 ```
@@ -212,7 +212,7 @@ docker-compose run frontend npm run type-check
 
 ### 1. Starting a Conversation
 
-1. Open http://localhost:5173 in your browser
+1. Open http://localhost:42069 in your browser
 2. Select a user from the "Profiles" sidebar
 3. Click "Start Conversation" to begin chatting
 4. Type messages in the chat input
@@ -415,7 +415,7 @@ docker-compose exec frontend /bin/sh
 ┌─────────────────┐
 │   Browser       │
 │  (localhost:    │
-│    5173)        │
+│    42069)        │
 └────────┬────────┘
          │ HTTP
          ▼

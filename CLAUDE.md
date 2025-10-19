@@ -54,7 +54,7 @@ make docker-shell      # Open shell in agent container
 ### Frontend (frontend/)
 
 ```bash
-npm run dev            # Dev server (localhost:5173)
+npm run dev            # Dev server (localhost:42069)
 npm run build          # TypeScript compile + Vite build
 npm run lint           # ESLint
 npm run format         # Prettier
@@ -67,7 +67,7 @@ npm run type-check     # TypeScript type checking
 
 ```bash
 # From project root
-docker-compose up --build  # Start all services (agent:8000, frontend:5173)
+docker-compose up --build  # Start all services (agent:8000, frontend:42069)
 docker-compose down        # Stop all services
 ```
 
@@ -207,7 +207,7 @@ Copy `.env.example` to `.env` and configure:
 ```bash
 docker-compose up --build
 # Agent: http://localhost:8000
-# Frontend: http://localhost:5173
+# Frontend: http://localhost:42069
 ```
 
 **Option 2: Local development (recommended for active development)**
