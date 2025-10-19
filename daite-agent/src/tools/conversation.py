@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import tool, query, ClaudeAgentOptions
+from claude_agent_sdk import tool, ClaudeAgentOptions
 from sqlalchemy import select
 
 from src.db import get_db_session
@@ -15,6 +15,7 @@ from src.models.ai_request import AIRequest, FeatureType, ResultStatus
 from src.models.conversation import Conversation
 from src.models.conversation_prompt import ConversationPrompt
 from src.models.message import Message
+from src.services.claude_query_wrapper import ClaudeAPIError, query_claude_with_timeout
 from src.services.content_moderation import get_content_moderation_service
 from src.services.rate_limiter import RateLimiter
 
@@ -233,14 +234,20 @@ Think deeply about context, personality, and timing before every suggestion.""",
                 permission_mode="bypassPermissions",
             )
 
-            logger.info(f"Querying Claude for conversation suggestions (conv: {conversation_id})")
-            response_text = ""
-
-            async for message in query(prompt=claude_prompt, options=options):
-                if hasattr(message, 'content') and message.content:
-                    for block in message.content:
-                        if hasattr(block, 'text'):
-                            response_text += block.text
+            # Query Claude with timeout and error handling
+            try:
+                response_text = await query_claude_with_timeout(
+                    prompt=claude_prompt,
+                    options=options,
+                    timeout_seconds=90,
+                    operation_name=f"Conversation suggestions for {conversation_id}",
+                )
+            except ClaudeAPIError as e:
+                # For MCP tools, return error in content format
+                return {
+                    "content": [{"type": "text", "text": f"Error: {e.message}"}],
+                    "metadata": {"error": True, "retry": True},
+                }
 
             logger.info(f"Received response: {len(response_text)} characters")
 

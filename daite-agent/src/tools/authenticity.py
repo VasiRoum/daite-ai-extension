@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import tool, query, ClaudeAgentOptions
+from claude_agent_sdk import tool, ClaudeAgentOptions
 from sqlalchemy import select
 
 from src.db import get_db_session
@@ -16,6 +16,7 @@ from src.models.authenticity_assessment import AuthenticityAssessment
 from src.models.conversation import Conversation
 from src.models.message import Message
 from src.models.profile import Profile
+from src.services.claude_query_wrapper import ClaudeAPIError, query_claude_with_timeout
 from src.services.pimeyes_client import get_pimeyes_client
 from src.services.rate_limiter import RateLimiter
 
@@ -207,14 +208,19 @@ Your analysis should be:
                     permission_mode="bypassPermissions",
                 )
 
-                logger.info(f"Querying Claude for authenticity assessment (profile: {profile_id})")
-                response_text = ""
-
-                async for message in query(prompt=claude_prompt, options=options):
-                    if hasattr(message, 'content') and message.content:
-                        for block in message.content:
-                            if hasattr(block, 'text'):
-                                response_text += block.text
+                # Query Claude with timeout and error handling
+                try:
+                    response_text = await query_claude_with_timeout(
+                        prompt=claude_prompt,
+                        options=options,
+                        timeout_seconds=90,
+                        operation_name=f"Authenticity check for profile {profile_id}",
+                    )
+                except ClaudeAPIError as e:
+                    return {
+                        "content": [{"type": "text", "text": f"Error: {e.message}"}],
+                        "metadata": {"error": True, "retry": True},
+                    }
 
                 logger.info(f"Received authenticity assessment: {len(response_text)} characters")
 

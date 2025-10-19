@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import query, ClaudeAgentOptions
+from claude_agent_sdk import ClaudeAgentOptions
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -18,6 +18,11 @@ from src.models.activity_suggestion import ActivitySuggestion
 from src.models.ai_request import AIRequest, FeatureType, ResultStatus
 from src.models.conversation import Conversation
 from src.models.message import Message
+from src.services.claude_query_wrapper import (
+    ClaudeAPIError,
+    convert_claude_error_to_http,
+    query_claude_with_timeout,
+)
 from src.services.places_client import get_places_client
 from src.services.rate_limiter import RateLimiter
 from src.validators import InputValidator, ValidationError
@@ -239,14 +244,16 @@ Output ONLY the JSON, nothing else. Select 3-5 venues maximum."""
             permission_mode="bypassPermissions",
         )
 
-        logger.info(f"Querying Claude for venue recommendations (conv: {conversation_id})")
-        response_text = ""
-
-        async for message in query(prompt=claude_prompt, options=options):
-            if hasattr(message, 'content') and message.content:
-                for block in message.content:
-                    if hasattr(block, 'text'):
-                        response_text += block.text
+        # Query Claude with timeout and error handling
+        try:
+            response_text = await query_claude_with_timeout(
+                prompt=claude_prompt,
+                options=options,
+                timeout_seconds=90,
+                operation_name=f"Location suggestions for {conversation_id}",
+            )
+        except ClaudeAPIError as e:
+            raise convert_claude_error_to_http(e)
 
         # Parse JSON response
         try:

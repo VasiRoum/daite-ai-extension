@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from claude_agent_sdk import query, ClaudeAgentOptions
+from claude_agent_sdk import ClaudeAgentOptions
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -18,6 +18,11 @@ from src.models.ai_request import AIRequest, FeatureType, ResultStatus
 from src.models.conversation import Conversation
 from src.models.conversation_prompt import ConversationPrompt
 from src.models.message import Message
+from src.services.claude_query_wrapper import (
+    ClaudeAPIError,
+    convert_claude_error_to_http,
+    query_claude_with_timeout,
+)
 from src.services.content_moderation import get_content_moderation_service
 from src.services.rate_limiter import RateLimiter
 from src.validators import InputValidator, ValidationError
@@ -247,15 +252,16 @@ Think deeply about context, personality, and timing before every suggestion.""",
             permission_mode="bypassPermissions",
         )
 
-        logger.info(f"Querying Claude for conversation suggestions (conv: {conversation_id})")
-        response_text = ""
-
-        async for message in query(prompt=claude_prompt, options=options):
-            # Extract text from AssistantMessage
-            if hasattr(message, 'content') and message.content:
-                for block in message.content:
-                    if hasattr(block, 'text'):
-                        response_text += block.text
+        # Query Claude with timeout and error handling
+        try:
+            response_text = await query_claude_with_timeout(
+                prompt=claude_prompt,
+                options=options,
+                timeout_seconds=90,  # Extended thinking can take ~20-30s
+                operation_name=f"Conversation suggestions for {conversation_id}",
+            )
+        except ClaudeAPIError as e:
+            raise convert_claude_error_to_http(e)
 
         logger.info(f"Received response: {len(response_text)} characters")
 
