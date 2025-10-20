@@ -9,7 +9,7 @@
  * 5. Interact with results
  */
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 test.describe('Location Suggestions E2E Flow', () => {
   test.beforeEach(async ({ page, context }) => {

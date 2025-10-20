@@ -1,12 +1,84 @@
 /**
  * Main chat interface component for D-AI-TE demo.
- * Styled to match early ChatGPT aesthetic with full-width messages and avatars.
+ * ChatGPT-style sidebar layout with dark sidebar and light main area.
  */
 
+/* eslint-disable max-lines */
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { agentClient } from '../services/agentClient';
 import type { MessageResponse, ConversationMetadata } from '../types';
 import AIPromptButton from './AIPromptButton';
+
+// Theme type definitions
+type ThemeMode = 'light' | 'dark' | 'system';
+type EffectiveTheme = 'light' | 'dark';
+
+// Helper: Detect system theme preference
+const getSystemTheme = (): EffectiveTheme => {
+  if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    return 'dark';
+  }
+  return 'light';
+};
+
+/**
+ * Theme color palettes
+ */
+const lightTheme = {
+  pageBackground: '#ececf1',
+  sidebarBackground: '#202123',
+  aiMessageBackground: '#ffffff',
+  userMessageBackground: '#f7f7f8',
+  messageText: '#343541',
+  inputBackground: '#ffffff',
+  inputText: '#343541',
+  inputBorder: '#d9d9e3',
+  inputPlaceholder: '#8e8ea0',
+  sendButton: '#343541',
+  sendButtonHover: '#1f1f1f',
+  sendButtonText: '#ffffff',
+  border: '#d9d9e3',
+  chatTitleBg: '#ffffff',
+  chatTitleText: '#343541',
+  aiAvatarBg: '#19c37d',
+  userAvatarBg: '#5436da',
+  errorBg: '#fee',
+  errorText: '#c00',
+  loadingText: '#6e6e80',
+  welcomeTitle: '#343541',
+  welcomeSubtitle: '#6e6e80',
+  hamburgerBg: '#ffffff',
+  hamburgerBorder: '#d9d9e3',
+  hamburgerColor: '#343541',
+};
+
+const darkTheme = {
+  pageBackground: '#343541',
+  sidebarBackground: '#202123',
+  aiMessageBackground: '#444654',
+  userMessageBackground: '#343541',
+  messageText: '#ececf1',
+  inputBackground: '#40414f',
+  inputText: '#ececf1',
+  inputBorder: '#565869',
+  inputPlaceholder: '#8e8ea0',
+  sendButton: '#19c37d',
+  sendButtonHover: '#1a9c6d',
+  sendButtonText: '#ffffff',
+  border: '#565869',
+  chatTitleBg: '#343541',
+  chatTitleText: '#ececf1',
+  aiAvatarBg: '#19c37d',
+  userAvatarBg: '#5436da',
+  errorBg: '#8b5050',
+  errorText: '#ffcccc',
+  loadingText: '#8e8ea0',
+  welcomeTitle: '#ececf1',
+  welcomeSubtitle: '#8e8ea0',
+  hamburgerBg: '#40414f',
+  hamburgerBorder: '#565869',
+  hamburgerColor: '#ececf1',
+};
 
 export default function ChatInterface() {
   const [conversations, setConversations] = useState<ConversationMetadata[]>([]);
@@ -24,17 +96,93 @@ export default function ChatInterface() {
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [isTablet, setIsTablet] = useState(window.innerWidth >= 768 && window.innerWidth < 1024);
 
+  // Sidebar state
+  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth >= 768);
+
+  // Theme state - initialize from localStorage or default to system
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    const stored = localStorage.getItem('theme') as ThemeMode | null;
+    return stored || 'system';
+  });
+
+  // Get effective theme (resolve 'system' to actual light/dark)
+  const getEffectiveTheme = useCallback((): EffectiveTheme => {
+    if (theme === 'system') {
+      return getSystemTheme();
+    }
+    return theme;
+  }, [theme]);
+
+  const [effectiveTheme, setEffectiveTheme] = useState<EffectiveTheme>(getEffectiveTheme());
+
+  // Function definitions (before useEffects that use them)
+  const loadConversations = async () => {
+    try {
+      const response = await agentClient.listConversations();
+      setConversations(response.conversations);
+
+      // Auto-select first conversation if available
+      if (response.conversations.length > 0) {
+        setSelectedConversation(response.conversations[0]);
+      }
+    } catch (err) {
+      console.error('Failed to load conversations:', err);
+      setError('Failed to load conversations');
+    }
+  };
+
+  const loadMessages = useCallback(async (conversationId: string) => {
+    try {
+      const msgs = await agentClient.getMessages(conversationId);
+      setMessages(msgs);
+    } catch (err) {
+      console.error('Failed to load messages:', err);
+      setError('Failed to load conversation');
+    }
+  }, []);
+
   // Handle responsive breakpoints
   useEffect(() => {
     const handleResize = () => {
       const width = window.innerWidth;
-      setIsMobile(width < 768);
+      const newIsMobile = width < 768;
+      setIsMobile(newIsMobile);
       setIsTablet(width >= 768 && width < 1024);
+
+      // Auto-open sidebar on desktop, close on mobile
+      if (!newIsMobile && !isSidebarOpen) {
+        setIsSidebarOpen(true);
+      }
     };
 
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  }, [isSidebarOpen]);
+
+  // Update effective theme when theme changes
+  useEffect(() => {
+    setEffectiveTheme(getEffectiveTheme());
+  }, [theme, getEffectiveTheme]);
+
+  // Persist theme changes to localStorage
+  useEffect(() => {
+    localStorage.setItem('theme', theme);
+  }, [theme]);
+
+  // Listen for system theme changes
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+    const handleChange = () => {
+      // Only update if theme is set to 'system'
+      if (theme === 'system') {
+        setEffectiveTheme(getSystemTheme());
+      }
+    };
+
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, [theme]);
 
   // Auto-scroll to bottom when messages change
   useEffect(() => {
@@ -55,7 +203,7 @@ export default function ChatInterface() {
       setMessages([]);
       setShouldFocusInput(false);
     }
-  }, [selectedConversation?.id]); // Use .id to prevent unnecessary re-renders
+  }, [selectedConversation, loadMessages]); // Include selectedConversation and loadMessages
 
   // Separate effect for focus management using requestAnimationFrame
   useEffect(() => {
@@ -69,31 +217,6 @@ export default function ChatInterface() {
       return () => cancelAnimationFrame(frameId);
     }
   }, [shouldFocusInput, selectedConversation]);
-
-  const loadConversations = async () => {
-    try {
-      const response = await agentClient.listConversations();
-      setConversations(response.conversations);
-
-      // Auto-select first conversation if available
-      if (response.conversations.length > 0) {
-        setSelectedConversation(response.conversations[0]);
-      }
-    } catch (err) {
-      console.error('Failed to load conversations:', err);
-      setError('Failed to load conversations');
-    }
-  };
-
-  const loadMessages = async (conversationId: string) => {
-    try {
-      const msgs = await agentClient.getMessages(conversationId);
-      setMessages(msgs);
-    } catch (err) {
-      console.error('Failed to load messages:', err);
-      setError('Failed to load conversation');
-    }
-  };
 
   const handleSendMessage = async () => {
     if (!inputText.trim() || isLoading || !selectedConversation) return;
@@ -165,6 +288,11 @@ export default function ChatInterface() {
           setConversations(updatedResponse.conversations);
         }
       }
+
+      // Close sidebar on mobile after creating
+      if (isMobile) {
+        setIsSidebarOpen(false);
+      }
     } catch (err) {
       console.error('Failed to create conversation:', err);
       setError('Failed to create new conversation');
@@ -173,11 +301,24 @@ export default function ChatInterface() {
     }
   };
 
-  const handleConversationChange = (conversationId: string) => {
+  const handleConversationSelect = (conversationId: string) => {
     const conv = conversations.find((c) => c.id === conversationId);
     if (conv) {
       setSelectedConversation(conv);
+      // Close sidebar on mobile after selection
+      if (isMobile) {
+        setIsSidebarOpen(false);
+      }
     }
+  };
+
+  const toggleSidebar = () => {
+    setIsSidebarOpen(!isSidebarOpen);
+  };
+
+  const toggleTheme = () => {
+    const nextTheme: ThemeMode = theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light';
+    setTheme(nextTheme);
   };
 
   const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -197,92 +338,216 @@ export default function ChatInterface() {
     return msg.sender_id === selectedConversation?.user1_id;
   };
 
-  // Get responsive styles based on current breakpoint
-  const styles = getResponsiveStyles(isMobile, isTablet);
+  // macOS-style Moon icon (for light mode - click to go dark)
+  const MoonIcon = () => (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      style={{ flexShrink: 0 }}
+    >
+      <path
+        d="M14.5 9.5c-1.4 2.3-4.1 3.8-7.1 3.4-3.6-.5-6.4-3.4-6.8-7C.2 2.7 2.5.1 5.6 0c.3 0 .5.3.4.6-.5 1.1-.5 2.4 0 3.6.8 1.8 2.5 3.1 4.4 3.4 1.2.2 2.3 0 3.3-.5.3-.2.7 0 .7.4.1.3.1.7.1 1z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+
+  // macOS-style Sun icon (for dark mode - click to go light/system)
+  const SunIcon = () => (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      style={{ flexShrink: 0 }}
+    >
+      <circle cx="8" cy="8" r="3" fill="currentColor" />
+      <path
+        d="M8 0v2M8 14v2M16 8h-2M2 8H0M13.657 2.343l-1.414 1.414M3.757 12.243l-1.414 1.414M13.657 13.657l-1.414-1.414M3.757 3.757L2.343 2.343"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+
+  // macOS-style Monitor/Display icon (for system mode)
+  const SystemIcon = () => (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      style={{ flexShrink: 0 }}
+    >
+      <rect
+        x="1"
+        y="2"
+        width="14"
+        height="9"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        fill="none"
+      />
+      <path
+        d="M6 14h4M8 11v3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+
+  // Get responsive styles based on current breakpoint and theme
+  const styles = getResponsiveStyles(isMobile, isTablet, isSidebarOpen, effectiveTheme);
+
+  // Get theme colors for direct use
+  const colors = effectiveTheme === 'dark' ? darkTheme : lightTheme;
 
   return (
     <div style={styles.container}>
-      {/* Header */}
-      <div style={styles.header}>
-        <h1 style={styles.title}>D-AI-TE Demo Chat</h1>
+      {/* Backdrop overlay for mobile */}
+      {isMobile && isSidebarOpen && (
+        <div style={styles.backdrop} onClick={toggleSidebar} />
+      )}
 
-        <div style={styles.conversationSelector}>
-          <select
-            value={selectedConversation?.id || ''}
-            onChange={(e) => handleConversationChange(e.target.value)}
-            style={styles.select}
-            disabled={conversations.length === 0}
-          >
-            {conversations.length === 0 && (
-              <option value="">No conversations</option>
-            )}
-            {conversations.map((conv) => (
-              <option key={conv.id} value={conv.id}>
-                {conv.user1_username || 'User 1'} ↔ {conv.user2_username || 'User 2'}
-              </option>
-            ))}
-          </select>
+      {/* Sidebar */}
+      <div style={styles.sidebar}>
+        {/* New Chat Button */}
+        <button
+          onClick={handleCreateConversation}
+          style={styles.newChatButton}
+          disabled={isCreatingConversation}
+        >
+          <span style={styles.newChatIcon}>+</span>
+          <span>{isCreatingConversation ? 'Creating...' : 'New chat'}</span>
+        </button>
 
-          <button
-            onClick={handleCreateConversation}
-            style={styles.newConvButton}
-            disabled={isCreatingConversation}
-          >
-            {isCreatingConversation ? 'Creating...' : '+ New Conversation'}
-          </button>
+        {/* Conversations List */}
+        <div style={styles.conversationsList}>
+          {conversations.length === 0 && (
+            <div style={styles.emptyState}>
+              No conversations yet
+            </div>
+          )}
+          {conversations.map((conv) => (
+            <button
+              key={conv.id}
+              onClick={() => handleConversationSelect(conv.id)}
+              style={{
+                ...styles.conversationItem,
+                backgroundColor: selectedConversation?.id === conv.id
+                  ? '#343541'
+                  : 'transparent',
+              }}
+            >
+              {conv.user1_username || 'User 1'} ↔ {conv.user2_username || 'User 2'}
+            </button>
+          ))}
         </div>
 
-        {selectedConversation && (
-          <p style={styles.subtitle}>
-            Chatting as {selectedConversation.user1_username} (powered by GPT-5)
-          </p>
-        )}
+        {/* Theme Toggle Button */}
+        <div style={styles.sidebarFooter}>
+          <button onClick={toggleTheme} style={styles.themeToggle}>
+            {/* Icon based on current theme */}
+            {theme === 'system' ? (
+              <SystemIcon />
+            ) : effectiveTheme === 'dark' ? (
+              <SunIcon />
+            ) : (
+              <MoonIcon />
+            )}
+
+            {/* Text label */}
+            <span style={{ marginLeft: '10px' }}>
+              {theme === 'system' ? 'System' : theme === 'dark' ? 'Dark' : 'Light'}
+            </span>
+          </button>
+        </div>
       </div>
 
-      {/* Chat area */}
-      <div style={styles.chatArea}>
+      {/* Main Chat Area */}
+      <div style={styles.mainArea}>
+        {/* Hamburger menu button for mobile */}
+        {isMobile && (
+          <button style={styles.hamburgerButton} onClick={toggleSidebar}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+        )}
+
+        {/* Optional Chat Title */}
+        {selectedConversation && (
+          <div style={styles.chatTitle}>
+            {selectedConversation.user1_username} ↔ {selectedConversation.user2_username}
+          </div>
+        )}
+
+        {/* Error Banner */}
         {error && (
           <div style={styles.errorBanner}>
             {error}
           </div>
         )}
 
+        {/* Messages Container */}
         <div style={styles.messagesContainer}>
-          {messages.map((msg) => {
-            const isUser = isUserMessage(msg);
-            return (
-              <div
-                key={msg.id}
-                style={{
-                  ...styles.messageRow,
-                  backgroundColor: isUser ? '#f7f7f8' : '#ffffff',
-                  animation: 'fadeInMessage 0.3s ease-in',
-                }}
-              >
-                <div style={styles.messageContent}>
-                  {/* Avatar */}
-                  <div style={styles.avatarContainer}>
-                    <div
-                      style={{
-                        ...styles.avatar,
-                        backgroundColor: isUser ? '#5436da' : '#19c37d',
-                      }}
-                    >
-                      {isUser ? '🧑' : '🤖'}
+          {!selectedConversation ? (
+            <div style={styles.welcomeState}>
+              <h2 style={styles.welcomeTitle}>D-AI-TE Demo Chat</h2>
+              <p style={styles.welcomeSubtitle}>Select a conversation or create a new one to get started</p>
+            </div>
+          ) : messages.length === 0 ? (
+            <div style={styles.welcomeState}>
+              <h2 style={styles.welcomeTitle}>Start a conversation</h2>
+              <p style={styles.welcomeSubtitle}>Send a message to begin chatting</p>
+            </div>
+          ) : (
+            messages.map((msg) => {
+              const isUser = isUserMessage(msg);
+              return (
+                <div
+                  key={msg.id}
+                  style={{
+                    ...styles.messageRow,
+                    backgroundColor: isUser ? colors.userMessageBackground : colors.aiMessageBackground,
+                    animation: 'fadeInMessage 0.3s ease-in',
+                  }}
+                >
+                  <div style={styles.messageContent}>
+                    {/* Avatar */}
+                    <div style={styles.avatarContainer}>
+                      <div
+                        style={{
+                          ...styles.avatar,
+                          backgroundColor: isUser ? '#5436da' : '#19c37d',
+                        }}
+                      >
+                        {isUser ? '🧑' : '🤖'}
+                      </div>
+                    </div>
+
+                    {/* Message text */}
+                    <div style={styles.messageText}>
+                      {msg.content}
                     </div>
                   </div>
-
-                  {/* Message text */}
-                  <div style={styles.messageText}>
-                    {msg.content}
-                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
 
           {isLoading && (
-            <div style={{ ...styles.messageRow, backgroundColor: '#ffffff' }}>
+            <div style={{ ...styles.messageRow, backgroundColor: colors.aiMessageBackground }}>
               <div style={styles.messageContent}>
                 <div style={styles.avatarContainer}>
                   <div style={{ ...styles.avatar, backgroundColor: '#19c37d' }}>
@@ -373,96 +638,234 @@ export default function ChatInterface() {
 }
 
 /**
- * Get responsive styles based on screen size
+ * Get responsive styles based on screen size and theme
  * @param isMobile - Whether the screen is mobile sized (< 768px)
  * @param _isTablet - Reserved for future tablet-specific styling
+ * @param isSidebarOpen - Whether the sidebar is currently open
+ * @param theme - Current theme ('light' or 'dark')
  */
-function getResponsiveStyles(isMobile: boolean, _isTablet: boolean): Record<string, React.CSSProperties> {
+function getResponsiveStyles(
+  isMobile: boolean,
+  _isTablet: boolean,
+  isSidebarOpen: boolean,
+  theme: EffectiveTheme
+): Record<string, React.CSSProperties> {
+  const colors = theme === 'dark' ? darkTheme : lightTheme;
+
   return {
     container: {
       display: 'flex',
-      flexDirection: 'column',
+      flexDirection: 'row',
       height: '100vh',
-      backgroundColor: '#ececf1',
+      backgroundColor: colors.pageBackground,
+      overflow: 'hidden',
+      transition: 'background-color 0.3s ease, color 0.3s ease',
     },
-    header: {
-      padding: isMobile ? '12px' : '16px 20px',
-      borderBottom: '1px solid #d9d9e3',
-      backgroundColor: '#ffffff',
+
+    // Backdrop for mobile overlay
+    backdrop: {
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(0,0,0,0.5)',
+      zIndex: 999,
+      display: isMobile && isSidebarOpen ? 'block' : 'none',
     },
-    title: {
-      fontSize: isMobile ? '18px' : '20px',
-      fontWeight: '600',
-      color: '#343541',
-      marginBottom: '5px',
-    },
-    subtitle: {
-      fontSize: isMobile ? '12px' : '13px',
-      color: '#6e6e80',
-      marginTop: '8px',
-    },
-    conversationSelector: {
+
+    // Sidebar styles (always dark)
+    sidebar: {
+      width: '260px',
+      backgroundColor: colors.sidebarBackground,
+      padding: '16px',
       display: 'flex',
-      flexDirection: isMobile ? 'column' : 'row',
-      gap: isMobile ? '8px' : '10px',
-      marginTop: '12px',
-      alignItems: isMobile ? 'stretch' : 'center',
-    },
-    select: {
-      flex: 1,
-      padding: isMobile ? '10px 12px' : '8px 12px',
-      border: '1px solid #d9d9e3',
-      borderRadius: '6px',
-      fontSize: '14px',
-      backgroundColor: 'white',
-      cursor: 'pointer',
-      color: '#343541',
-      minHeight: isMobile ? '44px' : 'auto',
-      WebkitTapHighlightColor: 'transparent',
-    },
-    newConvButton: {
-      padding: isMobile ? '12px 16px' : '8px 16px',
-      backgroundColor: '#10a37f',
+      flexDirection: 'column',
+      borderRight: '1px solid #4e4f60',
+      position: isMobile ? 'fixed' : 'relative',
+      top: 0,
+      left: 0,
+      height: '100vh',
+      transform: isMobile && !isSidebarOpen ? 'translateX(-100%)' : 'translateX(0)',
+      transition: 'transform 0.3s ease-in-out',
+      zIndex: 1000,
+      overflowY: 'auto',
+    } as React.CSSProperties,
+
+    newChatButton: {
+      width: '100%',
+      padding: '12px 16px',
+      backgroundColor: 'transparent',
+      border: '1px solid rgba(255,255,255,0.2)',
+      borderRadius: '8px',
       color: 'white',
-      border: 'none',
-      borderRadius: '6px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '12px',
       cursor: 'pointer',
+      marginBottom: '16px',
       fontSize: '14px',
       fontWeight: '500',
-      whiteSpace: 'nowrap',
       transition: 'background-color 0.2s',
-      minHeight: isMobile ? '44px' : 'auto',
+      flexShrink: 0,
       WebkitTapHighlightColor: 'transparent',
+    } as React.CSSProperties,
+
+    newChatIcon: {
+      fontSize: '20px',
+      fontWeight: '300',
     },
-    chatArea: {
+
+    conversationsList: {
+      flex: 1,
+      overflowY: 'auto',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '4px',
+    },
+
+    emptyState: {
+      color: '#8e8ea0',
+      fontSize: '14px',
+      padding: '20px 16px',
+      textAlign: 'center',
+    },
+
+    conversationItem: {
+      width: '100%',
+      padding: '12px 16px',
+      borderRadius: '8px',
+      cursor: 'pointer',
+      color: '#ececf1',
+      fontSize: '14px',
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      border: 'none',
+      textAlign: 'left',
+      transition: 'background-color 0.2s',
+      WebkitTapHighlightColor: 'transparent',
+    } as React.CSSProperties,
+
+    // Sidebar footer with theme toggle
+    sidebarFooter: {
+      marginTop: 'auto',
+      paddingTop: '16px',
+      borderTop: '1px solid #4e4f60',
+      flexShrink: 0,
+    } as React.CSSProperties,
+
+    themeToggle: {
+      width: '100%',
+      padding: '12px 16px',
+      backgroundColor: 'transparent',
+      border: '1px solid rgba(255,255,255,0.2)',
+      borderRadius: '8px',
+      color: '#ececf1',
+      fontSize: '14px',
+      cursor: 'pointer',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'flex-start',
+      transition: 'background-color 0.2s ease',
+      WebkitTapHighlightColor: 'transparent',
+    } as React.CSSProperties,
+
+    // Main area styles
+    mainArea: {
       flex: 1,
       display: 'flex',
       flexDirection: 'column',
       overflow: 'hidden',
+      position: 'relative',
+      backgroundColor: colors.pageBackground,
+      transition: 'background-color 0.3s ease',
     },
+
+    hamburgerButton: {
+      position: 'absolute',
+      top: '16px',
+      left: '16px',
+      width: '40px',
+      height: '40px',
+      backgroundColor: colors.hamburgerBg,
+      border: `1px solid ${colors.hamburgerBorder}`,
+      borderRadius: '8px',
+      display: isMobile ? 'flex' : 'none',
+      alignItems: 'center',
+      justifyContent: 'center',
+      cursor: 'pointer',
+      zIndex: 100,
+      color: colors.hamburgerColor,
+      WebkitTapHighlightColor: 'transparent',
+      transition: 'background-color 0.3s ease, border-color 0.3s ease',
+    } as React.CSSProperties,
+
+    chatTitle: {
+      padding: '16px 24px',
+      borderBottom: `1px solid ${colors.border}`,
+      backgroundColor: colors.chatTitleBg,
+      fontSize: '16px',
+      fontWeight: '600',
+      color: colors.chatTitleText,
+      flexShrink: 0,
+      paddingLeft: isMobile ? '64px' : '24px',
+      transition: 'background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease',
+    },
+
     errorBanner: {
-      backgroundColor: '#fee',
-      color: '#c00',
+      backgroundColor: colors.errorBg,
+      color: colors.errorText,
       padding: isMobile ? '10px 12px' : '12px 20px',
       fontSize: isMobile ? '13px' : '14px',
       textAlign: 'center',
-      borderBottom: '1px solid #fcc',
+      borderBottom: `1px solid ${colors.errorBg}`,
+      flexShrink: 0,
+      transition: 'background-color 0.3s ease, color 0.3s ease',
     },
+
+    welcomeState: {
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      height: '100%',
+      padding: '40px 20px',
+      textAlign: 'center',
+    },
+
+    welcomeTitle: {
+      fontSize: isMobile ? '24px' : '28px',
+      fontWeight: '600',
+      color: colors.welcomeTitle,
+      marginBottom: '12px',
+      transition: 'color 0.3s ease',
+    },
+
+    welcomeSubtitle: {
+      fontSize: isMobile ? '14px' : '16px',
+      color: colors.welcomeSubtitle,
+      transition: 'color 0.3s ease',
+    },
+
     messagesContainer: {
       flex: 1,
       overflowY: 'auto',
       display: 'flex',
       flexDirection: 'column',
-      WebkitOverflowScrolling: 'touch', // Smooth scrolling on iOS
+      WebkitOverflowScrolling: 'touch',
     },
+
     messageRow: {
       width: '100%',
       padding: isMobile ? '12px 0' : '20px 0',
-      borderBottom: '1px solid #d9d9e3',
+      borderBottom: `1px solid ${colors.border}`,
       display: 'flex',
       justifyContent: 'center',
-      transition: 'background-color 0.15s',
+      transition: 'background-color 0.3s ease, border-color 0.3s ease',
     },
+
     messageContent: {
       display: 'flex',
       gap: isMobile ? '8px' : '16px',
@@ -470,9 +873,11 @@ function getResponsiveStyles(isMobile: boolean, _isTablet: boolean): Record<stri
       width: '100%',
       padding: isMobile ? '0 12px' : '0 20px',
     },
+
     avatarContainer: {
       flexShrink: 0,
     },
+
     avatar: {
       width: isMobile ? '32px' : '40px',
       height: isMobile ? '32px' : '40px',
@@ -483,70 +888,83 @@ function getResponsiveStyles(isMobile: boolean, _isTablet: boolean): Record<stri
       fontSize: isMobile ? '16px' : '20px',
       flexShrink: 0,
     },
+
     messageText: {
       flex: 1,
       fontSize: isMobile ? '15px' : '16px',
       lineHeight: '1.6',
-      color: '#343541',
+      color: colors.messageText,
       wordWrap: 'break-word',
       wordBreak: 'break-word',
       overflowWrap: 'break-word',
       paddingTop: isMobile ? '4px' : '8px',
+      transition: 'color 0.3s ease',
     },
+
     loadingText: {
       flex: 1,
       fontSize: isMobile ? '15px' : '16px',
       lineHeight: '1.6',
-      color: '#6e6e80',
+      color: colors.loadingText,
       paddingTop: isMobile ? '4px' : '8px',
       display: 'flex',
       gap: '4px',
+      transition: 'color 0.3s ease',
     },
+
     typingDot: {
       display: 'inline-block',
       animation: 'typingBounce 1.4s infinite',
     },
+
     inputArea: {
-      borderTop: '1px solid #d9d9e3',
-      backgroundColor: '#ffffff',
+      borderTop: `1px solid ${colors.border}`,
+      backgroundColor: colors.inputBackground,
       padding: isMobile ? '12px 0' : '16px 0',
       display: 'flex',
       justifyContent: 'center',
+      flexShrink: 0,
+      transition: 'background-color 0.3s ease, border-color 0.3s ease',
     },
+
     inputContainer: {
       maxWidth: isMobile ? '100%' : '48rem',
       width: '100%',
       padding: isMobile ? '0 12px' : '0 20px',
     },
+
     inputWrapper: {
       display: 'flex',
       gap: isMobile ? '6px' : '8px',
       alignItems: 'center',
       position: 'relative',
     },
+
     aiPromptButtonContainer: {
       flexShrink: 0,
     },
+
     input: {
       flex: 1,
       padding: isMobile ? '12px 44px 12px 14px' : '12px 48px 12px 16px',
-      border: '1px solid #d9d9e3',
+      border: `1px solid ${colors.inputBorder}`,
       borderRadius: isMobile ? '6px' : '8px',
-      fontSize: '16px', // 16px prevents zoom on iOS
+      fontSize: '16px',
       outline: 'none',
-      backgroundColor: '#ffffff',
-      color: '#343541',
-      transition: 'border-color 0.2s, box-shadow 0.2s',
+      backgroundColor: colors.inputBackground,
+      color: colors.inputText,
+      transition: 'border-color 0.3s ease, box-shadow 0.2s, background-color 0.3s ease, color 0.3s ease',
       minHeight: isMobile ? '44px' : 'auto',
       WebkitTapHighlightColor: 'transparent',
     } as React.CSSProperties,
+
     sendButton: {
       position: 'absolute',
       right: isMobile ? '6px' : '8px',
       width: isMobile ? '36px' : '32px',
       height: isMobile ? '36px' : '32px',
-      backgroundColor: '#343541',
-      color: 'white',
+      backgroundColor: colors.sendButton,
+      color: colors.sendButtonText,
       border: 'none',
       borderRadius: '6px',
       cursor: 'pointer',
@@ -555,10 +973,10 @@ function getResponsiveStyles(isMobile: boolean, _isTablet: boolean): Record<stri
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      transition: 'background-color 0.2s, opacity 0.2s',
+      transition: 'background-color 0.3s ease, opacity 0.2s',
       padding: 0,
       WebkitTapHighlightColor: 'transparent',
-      touchAction: 'manipulation', // Prevents double-tap zoom
+      touchAction: 'manipulation',
     },
   };
 }

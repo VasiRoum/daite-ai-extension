@@ -5,12 +5,9 @@
  * through viewing authenticity assessment results.
  */
 
-import { test, expect, Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 // Mock API responses
-const MOCK_PROFILE_ID = 'profile-002';
-const MOCK_CONVERSATION_ID = 'conv-001';
-
 const MOCK_AUTHENTICITY_RESPONSE_SUCCESS = {
   request_id: 'req-test-001',
   assessment: {
