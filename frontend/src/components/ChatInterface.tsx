@@ -589,9 +589,9 @@ export default function ChatInterface() {
                   </div>
                 </div>
                 <div style={styles.loadingText}>
-                  <span style={styles.typingDot}>•</span>
-                  <span style={styles.typingDot}>•</span>
-                  <span style={styles.typingDot}>•</span>
+                  <span style={{ ...styles.typingDot, animationDelay: '0s' }}>•</span>
+                  <span style={{ ...styles.typingDot, animationDelay: '0.2s' }}>•</span>
+                  <span style={{ ...styles.typingDot, animationDelay: '0.4s' }}>•</span>
                 </div>
               </div>
             </div>
@@ -659,11 +659,13 @@ export default function ChatInterface() {
         }
 
         @keyframes typingBounce {
-          0%, 60%, 100% {
+          0%, 80%, 100% {
             transform: translateY(0);
+            opacity: 0.4;
           }
-          30% {
-            transform: translateY(-4px);
+          40% {
+            transform: translateY(-8px);
+            opacity: 1;
           }
         }
       `}</style>
@@ -948,7 +950,8 @@ function getResponsiveStyles(
 
     typingDot: {
       display: 'inline-block',
-      animation: 'typingBounce 1.4s infinite',
+      animation: 'typingBounce 1.4s infinite ease-in-out',
+      opacity: 0.4,
     },
 
     inputArea: {
