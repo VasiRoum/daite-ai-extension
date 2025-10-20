@@ -28,8 +28,10 @@ class ConversationMetadata(BaseModel):
     id: str
     user1_id: str
     user1_username: str | None = None
+    user1_profile_id: str | None = None
     user2_id: str
     user2_username: str | None = None
+    user2_profile_id: str | None = None
     started_at: str
     last_message_at: str | None = None
     is_active: bool
@@ -78,7 +80,7 @@ async def list_conversations(
     # Build response with metadata
     conversation_metadata = []
     for conv in conversations:
-        # Fetch usernames
+        # Fetch users
         user1_stmt = select(User).where(User.id == conv.user1_id)
         user2_stmt = select(User).where(User.id == conv.user2_id)
 
@@ -87,6 +89,16 @@ async def list_conversations(
 
         user1 = user1_result.scalar_one_or_none()
         user2 = user2_result.scalar_one_or_none()
+
+        # Fetch profiles
+        profile1_stmt = select(Profile).where(Profile.user_id == conv.user1_id)
+        profile2_stmt = select(Profile).where(Profile.user_id == conv.user2_id)
+
+        profile1_result = await session.execute(profile1_stmt)
+        profile2_result = await session.execute(profile2_stmt)
+
+        profile1 = profile1_result.scalar_one_or_none()
+        profile2 = profile2_result.scalar_one_or_none()
 
         # Count messages for this conversation
         count_stmt = select(func.count()).select_from(Message).where(Message.conversation_id == conv.id)
@@ -98,8 +110,10 @@ async def list_conversations(
                 id=conv.id,
                 user1_id=conv.user1_id,
                 user1_username=user1.username if user1 else None,
+                user1_profile_id=profile1.id if profile1 else None,
                 user2_id=conv.user2_id,
                 user2_username=user2.username if user2 else None,
+                user2_profile_id=profile2.id if profile2 else None,
                 started_at=conv.started_at.isoformat(),
                 last_message_at=conv.last_message_at.isoformat() if conv.last_message_at else None,
                 is_active=conv.is_active,

@@ -570,11 +570,11 @@ export default function ChatInterface() {
         <div style={styles.inputArea}>
           <div style={styles.inputContainer}>
             <div style={styles.inputWrapper}>
-              {selectedConversation && (
+              {selectedConversation && selectedConversation.user2_profile_id && (
                 <div style={styles.aiPromptButtonContainer}>
                   <AIPromptButton
                     conversationId={selectedConversation.id}
-                    profileId={`profile-${selectedConversation.user2_id.split('-')[1]}`}
+                    profileId={selectedConversation.user2_profile_id}
                   />
                 </div>
               )}

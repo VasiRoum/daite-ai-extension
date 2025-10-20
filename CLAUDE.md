@@ -306,3 +306,4 @@ npm test -- src/components/AuthenticityCheck.test.tsx
 - Upgrade dependencies: `make upgrade`
 
 **Frontend uses npm** (standard React/Vite tooling).
+- We use bun and bunx when we want to work with ts and tsx

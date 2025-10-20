@@ -112,7 +112,17 @@ async def check_authenticity(
                     },
                 )
 
-            # Handle other errors
+            # Handle NOT_FOUND errors with 404
+            if error_code in ("PROFILE_NOT_FOUND", "CONVERSATION_NOT_FOUND"):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail={
+                        "error": error_code,
+                        "message": metadata.get("message", "Resource not found"),
+                    },
+                )
+
+            # Handle other errors as internal server errors
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail={

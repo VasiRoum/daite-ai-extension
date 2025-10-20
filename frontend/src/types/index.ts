@@ -157,8 +157,10 @@ export interface ConversationMetadata {
   id: string;
   user1_id: string;
   user1_username: string | null;
+  user1_profile_id: string | null;
   user2_id: string;
   user2_username: string | null;
+  user2_profile_id: string | null;
   started_at: string;
   last_message_at: string | null;
   is_active: boolean;
