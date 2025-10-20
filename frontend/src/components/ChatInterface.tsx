@@ -1,5 +1,6 @@
 /**
  * Main chat interface component for D-AI-TE demo.
+ * Styled to match early ChatGPT aesthetic with full-width messages and avatars.
  */
 
 import { useEffect, useRef, useState, useCallback } from 'react';
@@ -17,6 +18,28 @@ export default function ChatInterface() {
   const [isCreatingConversation, setIsCreatingConversation] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const [shouldFocusInput, setShouldFocusInput] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Responsive breakpoints state
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const [isTablet, setIsTablet] = useState(window.innerWidth >= 768 && window.innerWidth < 1024);
+
+  // Handle responsive breakpoints
+  useEffect(() => {
+    const handleResize = () => {
+      const width = window.innerWidth;
+      setIsMobile(width < 768);
+      setIsTablet(width >= 768 && width < 1024);
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Auto-scroll to bottom when messages change
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
 
   // Load conversations on mount
   useEffect(() => {
@@ -170,8 +193,16 @@ export default function ChatInterface() {
     e.currentTarget.focus();
   }, []);
 
+  const isUserMessage = (msg: MessageResponse) => {
+    return msg.sender_id === selectedConversation?.user1_id;
+  };
+
+  // Get responsive styles based on current breakpoint
+  const styles = getResponsiveStyles(isMobile, isTablet);
+
   return (
     <div style={styles.container}>
+      {/* Header */}
       <div style={styles.header}>
         <h1 style={styles.title}>D-AI-TE Demo Chat</h1>
 
@@ -208,182 +239,326 @@ export default function ChatInterface() {
         )}
       </div>
 
+      {/* Chat area */}
       <div style={styles.chatArea}>
+        {error && (
+          <div style={styles.errorBanner}>
+            {error}
+          </div>
+        )}
+
         <div style={styles.messagesContainer}>
-          {error && (
-            <div style={styles.errorMessage}>
-              {error}
-            </div>
-          )}
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              style={{
-                ...styles.message,
-                alignSelf: msg.sender_id === selectedConversation?.user1_id ? 'flex-end' : 'flex-start',
-                backgroundColor: msg.sender_id === selectedConversation?.user1_id ? '#007bff' : '#e9ecef',
-                color: msg.sender_id === selectedConversation?.user1_id ? 'white' : 'black',
-              }}
-            >
-              {msg.content}
-            </div>
-          ))}
+          {messages.map((msg) => {
+            const isUser = isUserMessage(msg);
+            return (
+              <div
+                key={msg.id}
+                style={{
+                  ...styles.messageRow,
+                  backgroundColor: isUser ? '#f7f7f8' : '#ffffff',
+                  animation: 'fadeInMessage 0.3s ease-in',
+                }}
+              >
+                <div style={styles.messageContent}>
+                  {/* Avatar */}
+                  <div style={styles.avatarContainer}>
+                    <div
+                      style={{
+                        ...styles.avatar,
+                        backgroundColor: isUser ? '#5436da' : '#19c37d',
+                      }}
+                    >
+                      {isUser ? '🧑' : '🤖'}
+                    </div>
+                  </div>
+
+                  {/* Message text */}
+                  <div style={styles.messageText}>
+                    {msg.content}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
           {isLoading && (
-            <div style={{ ...styles.message, ...styles.loadingMessage }}>
-              Alex is typing...
+            <div style={{ ...styles.messageRow, backgroundColor: '#ffffff' }}>
+              <div style={styles.messageContent}>
+                <div style={styles.avatarContainer}>
+                  <div style={{ ...styles.avatar, backgroundColor: '#19c37d' }}>
+                    🤖
+                  </div>
+                </div>
+                <div style={styles.loadingText}>
+                  <span style={styles.typingDot}>•</span>
+                  <span style={styles.typingDot}>•</span>
+                  <span style={styles.typingDot}>•</span>
+                </div>
+              </div>
             </div>
           )}
+
+          <div ref={messagesEndRef} />
         </div>
 
+        {/* Input area */}
         <div style={styles.inputArea}>
-          {selectedConversation && (
-            <AIPromptButton
-              conversationId={selectedConversation.id}
-              profileId={`profile-${selectedConversation.user2_id.split('-')[1]}`}
-            />
-          )}
-          <input
-            ref={inputRef}
-            type="text"
-            value={inputText}
-            onChange={handleInputChange}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !isLoading && !isCreatingConversation) {
-                e.preventDefault();
-                handleSendMessage();
-              }
-            }}
-            onPaste={handlePaste}
-            placeholder={selectedConversation ? "Type a message..." : "Select or create a conversation"}
-            style={styles.input}
-            disabled={isLoading || !selectedConversation}
-            autoFocus={!!selectedConversation}
-          />
-          <button
-            onClick={handleSendMessage}
-            style={{
-              ...styles.sendButton,
-              opacity: isLoading || !selectedConversation ? 0.5 : 1,
-              cursor: isLoading || !selectedConversation ? 'not-allowed' : 'pointer',
-            }}
-            disabled={isLoading || !selectedConversation}
-          >
-            {isLoading ? 'Sending...' : 'Send'}
-          </button>
+          <div style={styles.inputContainer}>
+            <div style={styles.inputWrapper}>
+              {selectedConversation && (
+                <div style={styles.aiPromptButtonContainer}>
+                  <AIPromptButton
+                    conversationId={selectedConversation.id}
+                    profileId={`profile-${selectedConversation.user2_id.split('-')[1]}`}
+                  />
+                </div>
+              )}
+              <input
+                ref={inputRef}
+                type="text"
+                value={inputText}
+                onChange={handleInputChange}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !isLoading && !isCreatingConversation) {
+                    e.preventDefault();
+                    handleSendMessage();
+                  }
+                }}
+                onPaste={handlePaste}
+                placeholder={selectedConversation ? "Send a message..." : "Select or create a conversation"}
+                style={styles.input}
+                disabled={isLoading || !selectedConversation}
+                autoFocus={!!selectedConversation}
+              />
+              <button
+                onClick={handleSendMessage}
+                style={{
+                  ...styles.sendButton,
+                  opacity: (!inputText.trim() || isLoading || !selectedConversation) ? 0.4 : 1,
+                  cursor: (!inputText.trim() || isLoading || !selectedConversation) ? 'not-allowed' : 'pointer',
+                }}
+                disabled={!inputText.trim() || isLoading || !selectedConversation}
+              >
+                ↑
+              </button>
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Inline animation styles */}
+      <style>{`
+        @keyframes fadeInMessage {
+          from {
+            opacity: 0;
+            transform: translateY(10px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+
+        @keyframes typingBounce {
+          0%, 60%, 100% {
+            transform: translateY(0);
+          }
+          30% {
+            transform: translateY(-4px);
+          }
+        }
+      `}</style>
     </div>
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100vh',
-    maxWidth: '800px',
-    margin: '0 auto',
-    backgroundColor: 'white',
-    boxShadow: '0 0 10px rgba(0,0,0,0.1)',
-  },
-  header: {
-    padding: '20px',
-    borderBottom: '1px solid #dee2e6',
-    backgroundColor: '#f8f9fa',
-  },
-  title: {
-    fontSize: '24px',
-    fontWeight: 'bold',
-    marginBottom: '5px',
-  },
-  subtitle: {
-    fontSize: '14px',
-    color: '#6c757d',
-    marginTop: '10px',
-  },
-  conversationSelector: {
-    display: 'flex',
-    gap: '10px',
-    marginTop: '15px',
-    alignItems: 'center',
-  },
-  select: {
-    flex: 1,
-    padding: '8px 12px',
-    border: '1px solid #ced4da',
-    borderRadius: '6px',
-    fontSize: '14px',
-    backgroundColor: 'white',
-    cursor: 'pointer',
-  },
-  newConvButton: {
-    padding: '8px 16px',
-    backgroundColor: '#28a745',
-    color: 'white',
-    border: 'none',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    fontSize: '14px',
-    fontWeight: '500',
-    whiteSpace: 'nowrap',
-  },
-  chatArea: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden',
-  },
-  messagesContainer: {
-    flex: 1,
-    padding: '20px',
-    overflowY: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '10px',
-  },
-  message: {
-    maxWidth: '70%',
-    padding: '10px 15px',
-    borderRadius: '18px',
-    wordWrap: 'break-word',
-  },
-  inputArea: {
-    display: 'flex',
-    gap: '10px',
-    padding: '15px',
-    borderTop: '1px solid #dee2e6',
-    backgroundColor: '#f8f9fa',
-  },
-  input: {
-    flex: 1,
-    padding: '10px 15px',
-    border: '1px solid #ced4da',
-    borderRadius: '20px',
-    fontSize: '14px',
-    outline: 'none',
-  } as React.CSSProperties,
-  sendButton: {
-    padding: '10px 20px',
-    backgroundColor: '#007bff',
-    color: 'white',
-    border: 'none',
-    borderRadius: '20px',
-    cursor: 'pointer',
-    fontSize: '14px',
-    fontWeight: '500',
-  },
-  errorMessage: {
-    backgroundColor: '#f8d7da',
-    color: '#721c24',
-    padding: '12px',
-    borderRadius: '8px',
-    marginBottom: '10px',
-    textAlign: 'center',
-  },
-  loadingMessage: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#f0f0f0',
-    color: '#888',
-    fontStyle: 'italic',
-  },
-};
+/**
+ * Get responsive styles based on screen size
+ * @param isMobile - Whether the screen is mobile sized (< 768px)
+ * @param _isTablet - Reserved for future tablet-specific styling
+ */
+function getResponsiveStyles(isMobile: boolean, _isTablet: boolean): Record<string, React.CSSProperties> {
+  return {
+    container: {
+      display: 'flex',
+      flexDirection: 'column',
+      height: '100vh',
+      backgroundColor: '#ececf1',
+    },
+    header: {
+      padding: isMobile ? '12px' : '16px 20px',
+      borderBottom: '1px solid #d9d9e3',
+      backgroundColor: '#ffffff',
+    },
+    title: {
+      fontSize: isMobile ? '18px' : '20px',
+      fontWeight: '600',
+      color: '#343541',
+      marginBottom: '5px',
+    },
+    subtitle: {
+      fontSize: isMobile ? '12px' : '13px',
+      color: '#6e6e80',
+      marginTop: '8px',
+    },
+    conversationSelector: {
+      display: 'flex',
+      flexDirection: isMobile ? 'column' : 'row',
+      gap: isMobile ? '8px' : '10px',
+      marginTop: '12px',
+      alignItems: isMobile ? 'stretch' : 'center',
+    },
+    select: {
+      flex: 1,
+      padding: isMobile ? '10px 12px' : '8px 12px',
+      border: '1px solid #d9d9e3',
+      borderRadius: '6px',
+      fontSize: '14px',
+      backgroundColor: 'white',
+      cursor: 'pointer',
+      color: '#343541',
+      minHeight: isMobile ? '44px' : 'auto',
+      WebkitTapHighlightColor: 'transparent',
+    },
+    newConvButton: {
+      padding: isMobile ? '12px 16px' : '8px 16px',
+      backgroundColor: '#10a37f',
+      color: 'white',
+      border: 'none',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      fontSize: '14px',
+      fontWeight: '500',
+      whiteSpace: 'nowrap',
+      transition: 'background-color 0.2s',
+      minHeight: isMobile ? '44px' : 'auto',
+      WebkitTapHighlightColor: 'transparent',
+    },
+    chatArea: {
+      flex: 1,
+      display: 'flex',
+      flexDirection: 'column',
+      overflow: 'hidden',
+    },
+    errorBanner: {
+      backgroundColor: '#fee',
+      color: '#c00',
+      padding: isMobile ? '10px 12px' : '12px 20px',
+      fontSize: isMobile ? '13px' : '14px',
+      textAlign: 'center',
+      borderBottom: '1px solid #fcc',
+    },
+    messagesContainer: {
+      flex: 1,
+      overflowY: 'auto',
+      display: 'flex',
+      flexDirection: 'column',
+      WebkitOverflowScrolling: 'touch', // Smooth scrolling on iOS
+    },
+    messageRow: {
+      width: '100%',
+      padding: isMobile ? '12px 0' : '20px 0',
+      borderBottom: '1px solid #d9d9e3',
+      display: 'flex',
+      justifyContent: 'center',
+      transition: 'background-color 0.15s',
+    },
+    messageContent: {
+      display: 'flex',
+      gap: isMobile ? '8px' : '16px',
+      maxWidth: isMobile ? '100%' : '48rem',
+      width: '100%',
+      padding: isMobile ? '0 12px' : '0 20px',
+    },
+    avatarContainer: {
+      flexShrink: 0,
+    },
+    avatar: {
+      width: isMobile ? '32px' : '40px',
+      height: isMobile ? '32px' : '40px',
+      borderRadius: '50%',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      fontSize: isMobile ? '16px' : '20px',
+      flexShrink: 0,
+    },
+    messageText: {
+      flex: 1,
+      fontSize: isMobile ? '15px' : '16px',
+      lineHeight: '1.6',
+      color: '#343541',
+      wordWrap: 'break-word',
+      wordBreak: 'break-word',
+      overflowWrap: 'break-word',
+      paddingTop: isMobile ? '4px' : '8px',
+    },
+    loadingText: {
+      flex: 1,
+      fontSize: isMobile ? '15px' : '16px',
+      lineHeight: '1.6',
+      color: '#6e6e80',
+      paddingTop: isMobile ? '4px' : '8px',
+      display: 'flex',
+      gap: '4px',
+    },
+    typingDot: {
+      display: 'inline-block',
+      animation: 'typingBounce 1.4s infinite',
+    },
+    inputArea: {
+      borderTop: '1px solid #d9d9e3',
+      backgroundColor: '#ffffff',
+      padding: isMobile ? '12px 0' : '16px 0',
+      display: 'flex',
+      justifyContent: 'center',
+    },
+    inputContainer: {
+      maxWidth: isMobile ? '100%' : '48rem',
+      width: '100%',
+      padding: isMobile ? '0 12px' : '0 20px',
+    },
+    inputWrapper: {
+      display: 'flex',
+      gap: isMobile ? '6px' : '8px',
+      alignItems: 'center',
+      position: 'relative',
+    },
+    aiPromptButtonContainer: {
+      flexShrink: 0,
+    },
+    input: {
+      flex: 1,
+      padding: isMobile ? '12px 44px 12px 14px' : '12px 48px 12px 16px',
+      border: '1px solid #d9d9e3',
+      borderRadius: isMobile ? '6px' : '8px',
+      fontSize: '16px', // 16px prevents zoom on iOS
+      outline: 'none',
+      backgroundColor: '#ffffff',
+      color: '#343541',
+      transition: 'border-color 0.2s, box-shadow 0.2s',
+      minHeight: isMobile ? '44px' : 'auto',
+      WebkitTapHighlightColor: 'transparent',
+    } as React.CSSProperties,
+    sendButton: {
+      position: 'absolute',
+      right: isMobile ? '6px' : '8px',
+      width: isMobile ? '36px' : '32px',
+      height: isMobile ? '36px' : '32px',
+      backgroundColor: '#343541',
+      color: 'white',
+      border: 'none',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      fontSize: '18px',
+      fontWeight: '600',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      transition: 'background-color 0.2s, opacity 0.2s',
+      padding: 0,
+      WebkitTapHighlightColor: 'transparent',
+      touchAction: 'manipulation', // Prevents double-tap zoom
+    },
+  };
+}

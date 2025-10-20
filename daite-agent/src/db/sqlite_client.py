@@ -15,7 +15,7 @@ DATABASE_URL = f"sqlite+aiosqlite:///{DATABASE_PATH}"
 # Create async engine with WAL mode
 engine: AsyncEngine = create_async_engine(
     DATABASE_URL,
-    echo=os.getenv("DEBUG", "false").lower() == "true",  # Enable SQL logging in debug mode
+    echo=False,  # Disable SQL logging
     future=True,
 )
 
