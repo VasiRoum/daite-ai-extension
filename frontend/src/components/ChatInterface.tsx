@@ -229,6 +229,20 @@ export default function ChatInterface() {
     // Use user1 as the sender (you can make this configurable later)
     const senderId = selectedConversation.user1_id;
 
+    // Optimistically add user message to UI immediately
+    // Use a stable temp ID that won't change when we get the real ID from backend
+    const tempId = `temp-${Date.now()}`;
+    const optimisticUserMessage: MessageResponse & { tempId?: string } = {
+      id: tempId,
+      tempId: tempId, // Stable key for React rendering
+      conversation_id: selectedConversation.id,
+      sender_id: senderId,
+      content: messageContent,
+      sent_at: new Date().toISOString(),
+    };
+
+    setMessages((prev) => [...prev, optimisticUserMessage]);
+
     try {
       const response = await agentClient.sendMessage({
         conversation_id: selectedConversation.id,
@@ -236,8 +250,17 @@ export default function ChatInterface() {
         content: messageContent,
       });
 
-      // Add both user message and AI response to the chat
-      setMessages((prev) => [...prev, response.user_message]);
+      // Silently update the optimistic message's ID with the real one from backend
+      // Keep tempId stable so React doesn't remount the component
+      setMessages((prev) =>
+        prev.map((msg) => {
+          const msgWithTemp = msg as MessageResponse & { tempId?: string };
+          return msgWithTemp.tempId === optimisticUserMessage.tempId
+            ? { ...msg, id: response.user_message.id }
+            : msg;
+        })
+      );
+
       if (response.ai_response) {
         // Add AI response after a brief delay for natural feel
         setTimeout(() => {
@@ -247,6 +270,13 @@ export default function ChatInterface() {
     } catch (err) {
       console.error('Failed to send message:', err);
       setError('Failed to send message. Please try again.');
+      // Remove the optimistic message on error
+      setMessages((prev) =>
+        prev.filter((msg) => {
+          const msgWithTemp = msg as MessageResponse & { tempId?: string };
+          return msgWithTemp.tempId !== optimisticUserMessage.tempId;
+        })
+      );
       setInputText(messageContent); // Restore the message
     } finally {
       setIsLoading(false);
@@ -514,9 +544,13 @@ export default function ChatInterface() {
           ) : (
             messages.map((msg) => {
               const isUser = isUserMessage(msg);
+              const msgWithTemp = msg as MessageResponse & { tempId?: string };
+              // Use tempId as key if available (for optimistic messages), otherwise use id
+              // This prevents React from remounting when ID changes from temp to real
+              const stableKey = msgWithTemp.tempId || msg.id;
               return (
                 <div
-                  key={msg.id}
+                  key={stableKey}
                   style={{
                     ...styles.messageRow,
                     backgroundColor: isUser ? colors.userMessageBackground : colors.aiMessageBackground,
