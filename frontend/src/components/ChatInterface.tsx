@@ -437,9 +437,6 @@ export default function ChatInterface() {
   // Get responsive styles based on current breakpoint and theme
   const styles = getResponsiveStyles(isMobile, isTablet, isSidebarOpen, effectiveTheme);
 
-  // Get theme colors for direct use
-  const colors = effectiveTheme === 'dark' ? darkTheme : lightTheme;
-
   return (
     <div style={styles.container}>
       {/* Backdrop overlay for mobile */}
@@ -518,7 +515,20 @@ export default function ChatInterface() {
         {/* Optional Chat Title */}
         {selectedConversation && (
           <div style={styles.chatTitle}>
-            {selectedConversation.user1_username} ↔ {selectedConversation.user2_username}
+            <div style={{
+              width: '40px',
+              height: '40px',
+              borderRadius: '50%',
+              backgroundColor: '#5cb85c',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              margin: '0 auto',
+            }}>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="white">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
+              </svg>
+            </div>
           </div>
         )}
 
@@ -553,26 +563,73 @@ export default function ChatInterface() {
                   key={stableKey}
                   style={{
                     ...styles.messageRow,
-                    backgroundColor: isUser ? colors.userMessageBackground : colors.aiMessageBackground,
+                    justifyContent: isUser ? 'flex-end' : 'flex-start',
                     animation: 'fadeInMessage 0.3s ease-in',
                   }}
                 >
-                  <div style={styles.messageContent}>
-                    {/* Avatar */}
-                    <div style={styles.avatarContainer}>
-                      <div
-                        style={{
-                          ...styles.avatar,
-                          backgroundColor: isUser ? '#5436da' : '#19c37d',
-                        }}
-                      >
-                        {isUser ? '🧑' : '🤖'}
+                  <div style={{
+                    ...styles.messageContent,
+                    flexDirection: isUser ? 'row-reverse' : 'row',
+                  }}>
+                    {/* Avatars commented out as requested */}
+                    {/* {!isUser && (
+                      <div style={styles.avatarContainer}>
+                        <div
+                          style={{
+                            ...styles.avatar,
+                            backgroundColor: '#5cb85c',
+                          }}
+                        >
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="white">
+                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
+                          </svg>
+                        </div>
                       </div>
-                    </div>
+                    )} */}
+                    {/* User avatar commented out as requested */}
+                    {/* {isUser && (
+                      <div style={styles.avatarContainer}>
+                        <div style={{...styles.avatar, backgroundColor: '#5436da'}}>
+                          User Icon
+                        </div>
+                      </div>
+                    )} */}
 
-                    {/* Message text */}
-                    <div style={styles.messageText}>
-                      {msg.content}
+                    {/* Message bubble */}
+                    <div style={{
+                      position: 'relative',
+                      maxWidth: isMobile ? '85%' : '70%',
+                    }}>
+                      <div style={{
+                        ...styles.messageBubble,
+                        backgroundColor: isUser ? '#007AFF' : (effectiveTheme === 'dark' ? '#3a3a3c' : '#e5e5ea'),
+                        color: isUser ? '#ffffff' : (effectiveTheme === 'dark' ? '#ffffff' : '#000000'),
+                        borderRadius: '20px',
+                      }}>
+                        {msg.content}
+                      </div>
+                      {/* Tail - colored part (::before equivalent) */}
+                      <div style={{
+                        position: 'absolute',
+                        bottom: '0',
+                        [isUser ? 'right' : 'left']: '-7px',
+                        width: '20px',
+                        height: '25px',
+                        backgroundColor: isUser ? '#007AFF' : (effectiveTheme === 'dark' ? '#3a3a3c' : '#e5e5ea'),
+                        borderBottomLeftRadius: isUser ? '16px 14px' : undefined,
+                        borderBottomRightRadius: !isUser ? '16px 14px' : undefined,
+                      }} />
+                      {/* Tail mask - background colored cutout (::after equivalent) */}
+                      <div style={{
+                        position: 'absolute',
+                        bottom: '0',
+                        [isUser ? 'right' : 'left']: '-26px',
+                        width: '26px',
+                        height: '25px',
+                        backgroundColor: effectiveTheme === 'dark' ? darkTheme.pageBackground : lightTheme.pageBackground,
+                        borderBottomLeftRadius: isUser ? '10px' : undefined,
+                        borderBottomRightRadius: !isUser ? '10px' : undefined,
+                      }} />
                     </div>
                   </div>
                 </div>
@@ -581,17 +638,53 @@ export default function ChatInterface() {
           )}
 
           {isLoading && (
-            <div style={{ ...styles.messageRow, backgroundColor: colors.aiMessageBackground }}>
+            <div style={{ ...styles.messageRow, justifyContent: 'flex-start' }}>
               <div style={styles.messageContent}>
-                <div style={styles.avatarContainer}>
-                  <div style={{ ...styles.avatar, backgroundColor: '#19c37d' }}>
-                    🤖
+                {/* Avatar commented out as requested */}
+                {/* <div style={styles.avatarContainer}>
+                  <div style={{ ...styles.avatar, backgroundColor: '#5cb85c' }}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="white">
+                      <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
+                    </svg>
                   </div>
-                </div>
-                <div style={styles.loadingText}>
-                  <span style={{ ...styles.typingDot, animationDelay: '0s' }}>•</span>
-                  <span style={{ ...styles.typingDot, animationDelay: '0.2s' }}>•</span>
-                  <span style={{ ...styles.typingDot, animationDelay: '0.4s' }}>•</span>
+                </div> */}
+                <div style={{
+                  position: 'relative',
+                  maxWidth: isMobile ? '85%' : '70%',
+                }}>
+                  <div style={{
+                    ...styles.messageBubble,
+                    backgroundColor: effectiveTheme === 'dark' ? '#3a3a3c' : '#e5e5ea',
+                    color: effectiveTheme === 'dark' ? '#ffffff' : '#000000',
+                    borderRadius: '20px',
+                    display: 'flex',
+                    gap: '4px',
+                    minWidth: '60px',
+                  }}>
+                    <span style={{ ...styles.typingDot, animationDelay: '0s' }}>•</span>
+                    <span style={{ ...styles.typingDot, animationDelay: '0.2s' }}>•</span>
+                    <span style={{ ...styles.typingDot, animationDelay: '0.4s' }}>•</span>
+                  </div>
+                  {/* Tail - colored part */}
+                  <div style={{
+                    position: 'absolute',
+                    bottom: '0',
+                    left: '-7px',
+                    width: '20px',
+                    height: '25px',
+                    backgroundColor: effectiveTheme === 'dark' ? '#3a3a3c' : '#e5e5ea',
+                    borderBottomRightRadius: '16px 14px',
+                  }} />
+                  {/* Tail mask */}
+                  <div style={{
+                    position: 'absolute',
+                    bottom: '0',
+                    left: '-26px',
+                    width: '26px',
+                    height: '25px',
+                    backgroundColor: effectiveTheme === 'dark' ? darkTheme.pageBackground : lightTheme.pageBackground,
+                    borderBottomRightRadius: '10px',
+                  }} />
                 </div>
               </div>
             </div>
@@ -895,18 +988,15 @@ function getResponsiveStyles(
 
     messageRow: {
       width: '100%',
-      padding: isMobile ? '12px 0' : '20px 0',
-      borderBottom: `1px solid ${colors.border}`,
+      padding: isMobile ? '2px 0' : '3px 0',
       display: 'flex',
-      justifyContent: 'center',
-      transition: 'background-color 0.3s ease, border-color 0.3s ease',
+      transition: 'border-color 0.3s ease',
     },
 
     messageContent: {
       display: 'flex',
-      gap: isMobile ? '8px' : '16px',
-      maxWidth: isMobile ? '100%' : '48rem',
-      width: '100%',
+      gap: isMobile ? '6px' : '8px',
+      alignItems: 'flex-end',
       padding: isMobile ? '0 12px' : '0 20px',
     },
 
@@ -915,26 +1005,25 @@ function getResponsiveStyles(
     },
 
     avatar: {
-      width: isMobile ? '32px' : '40px',
-      height: isMobile ? '32px' : '40px',
+      width: isMobile ? '28px' : '32px',
+      height: isMobile ? '28px' : '32px',
       borderRadius: '50%',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      fontSize: isMobile ? '16px' : '20px',
+      fontSize: isMobile ? '14px' : '16px',
       flexShrink: 0,
     },
 
-    messageText: {
-      flex: 1,
-      fontSize: isMobile ? '15px' : '16px',
-      lineHeight: '1.6',
-      color: colors.messageText,
+    messageBubble: {
+      padding: isMobile ? '8px 12px' : '10px 15px',
+      fontSize: isMobile ? '16px' : '17px',
+      lineHeight: '1.35',
       wordWrap: 'break-word',
       wordBreak: 'break-word',
       overflowWrap: 'break-word',
-      paddingTop: isMobile ? '4px' : '8px',
-      transition: 'color 0.3s ease',
+      maxWidth: '100%',
+      transition: 'background-color 0.3s ease, color 0.3s ease',
     },
 
     loadingText: {
